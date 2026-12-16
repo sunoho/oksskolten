@@ -1,9 +1,22 @@
 import { useNavigate } from 'react-router-dom'
 import { ActionChip } from '../ui/action-chip'
 import { ChatInlineTrigger } from '../chat/chat-inline'
-import { Bookmark, ThumbsUp, CloudUpload, CloudCheck, Trash2, Languages, Sparkles } from 'lucide-react'
+import { Bookmark, ThumbsUp, MessageSquareText, BookmarkPlus, CloudUpload, CloudCheck, Trash2, Languages, Sparkles } from 'lucide-react'
 import { useI18n } from '../../lib/i18n'
 import type { ArticleDetail } from '../../../shared/types'
+
+/** Hatena Bookmark entry (comments) page for an article URL */
+export function hatenaEntryUrl(url: string): string {
+  const stripped = url.replace(/^https?:\/\//, '').replace(/#/g, '%23')
+  return url.startsWith('https://')
+    ? `https://b.hatena.ne.jp/entry/s/${stripped}`
+    : `https://b.hatena.ne.jp/entry/${stripped}`
+}
+
+/** Hatena Bookmark "add" dialog for an article URL */
+export function hatenaAddUrl(url: string): string {
+  return `https://b.hatena.ne.jp/my/add.confirm?url=${encodeURIComponent(url)}`
+}
 
 interface ArticleToolbarProps {
   article: ArticleDetail
@@ -64,6 +77,31 @@ export function ArticleToolbar({
         <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.5">
           <path d="M4 1h7v7M11 1L5 7" />
         </svg>
+      </ActionChip>
+      <ActionChip
+        as="a"
+        href={hatenaAddUrl(article.url)}
+        target="_blank"
+        rel="noopener noreferrer"
+        tooltip={t('article.hatenaAdd')}
+        onClick={(e) => {
+          // Open Hatena's add dialog as a small popup so it feels like a one-click action
+          if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return
+          const w = window.open(hatenaAddUrl(article.url), 'hatena-bookmark', 'width=650,height=620,resizable=yes,scrollbars=yes')
+          if (w) e.preventDefault()
+        }}
+      >
+        <BookmarkPlus className="w-3.5 h-3.5" />
+        <span className="font-semibold">B!</span>
+      </ActionChip>
+      <ActionChip
+        as="a"
+        href={hatenaEntryUrl(article.url)}
+        target="_blank"
+        rel="noopener noreferrer"
+        tooltip={t('article.hatenaComments')}
+      >
+        <MessageSquareText className="w-3.5 h-3.5" />
       </ActionChip>
       {summary === null && !summarizing && (
         <ActionChip onClick={onSummarize}>

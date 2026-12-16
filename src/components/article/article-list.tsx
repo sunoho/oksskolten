@@ -6,7 +6,7 @@ import { useSWRConfig } from 'swr'
 import { fetcher } from '../../lib/fetcher'
 import { markSeenOnServer } from '../../lib/markSeenWithQueue'
 import { useI18n } from '../../lib/i18n'
-import { trackRead } from '../../lib/readTracker'
+import { trackRead, getReadIds } from '../../lib/readTracker'
 import { useIsTouchDevice } from '../../hooks/use-is-touch-device'
 import { useClipFeedId } from '../../hooks/use-clip-feed-id'
 import { useAppLayout } from '../../app'
@@ -25,7 +25,7 @@ import { FeedErrorBanner } from '../feed/feed-error-banner'
 import { Skeleton } from '../ui/skeleton'
 import { useKeyboardNavigationContext } from '../../contexts/keyboard-navigation-context'
 import { useKeyboardNavigation } from '../../hooks/use-keyboard-navigation'
-import { apiPatch } from '../../lib/fetcher'
+import { apiPatch, apiPost } from '../../lib/fetcher'
 import type { ArticleListItem, FeedWithCounts } from '../../../shared/types'
 import type { LayoutName } from '../../data/layouts'
 
@@ -44,6 +44,7 @@ const BATCH_FLUSH_INTERVAL = 1500
 
 export interface ArticleListHandle {
   revalidate: () => void
+  markAllRead: () => Promise<void>
 }
 
 export const ArticleList = forwardRef<ArticleListHandle, object>(function ArticleList(_props, ref) {
@@ -106,15 +107,23 @@ export const ArticleList = forwardRef<ArticleListHandle, object>(function Articl
     },
   )
 
-  useImperativeHandle(ref, () => ({
-    revalidate: () => mutate(),
-  }), [mutate])
+  // Ids hidden from unread-only lists. Seeded with everything read earlier in this
+  // session (e.g. in the article page) so those rows vanish when the list is shown again;
+  // explicit actions (swipe, "mark above", "mark all", closing the overlay) add to it.
+  // Articles that merely scrolled past are NOT hidden, to avoid layout jumps.
+  const [hiddenIds, setHiddenIds] = useState<Set<number>>(() => getReadIds())
+  const overlayOpenedRef = useRef(new Set<number>())
 
-  const articles = useMemo(() => data ? data.flatMap(page => page.articles) : [], [data])
+  const rawArticles = useMemo(() => data ? data.flatMap(page => page.articles) : [], [data])
+  const articles = useMemo(
+    () => unreadOnly ? rawArticles.filter(a => !hiddenIds.has(a.id)) : rawArticles,
+    [rawArticles, unreadOnly, hiddenIds],
+  )
   const hasMore = data ? data[data.length - 1]?.has_more ?? false : false
-  const isEmpty = data?.[0]?.articles.length === 0
+  const allHiddenLocally = !!data && (data[0]?.articles.length ?? 0) > 0 && articles.length === 0 && !hasMore
+  const isEmpty = data?.[0]?.articles.length === 0 || allHiddenLocally
   const totalAll = data?.[0]?.total_all
-  const allReadEmpty = isEmpty && categoryUnreadOnly && !showReadArticles && totalAll != null && totalAll > 0
+  const allReadEmpty = isEmpty && categoryUnreadOnly && !showReadArticles && ((totalAll != null && totalAll > 0) || allHiddenLocally)
   const hiddenByFloor = data?.[0]?.total_without_floor != null
     ? data[0].total_without_floor - (data[0].total ?? 0)
     : 0
@@ -304,7 +313,15 @@ export const ArticleList = forwardRef<ArticleListHandle, object>(function Articl
   }, [flushBatch])
 
   // Mark an article as read: instant UI update + queue for server batch
-  const markRead = useCallback((articleId: number) => {
+  const markRead = useCallback((articleId: number, hide = false) => {
+    if (hide) {
+      setHiddenIds(prev => {
+        if (prev.has(articleId)) return prev
+        const next = new Set(prev)
+        next.add(articleId)
+        return next
+      })
+    }
     setAutoReadIds(prev => {
       if (prev.has(articleId)) return prev
       const next = new Set(prev)
@@ -326,7 +343,7 @@ export const ArticleList = forwardRef<ArticleListHandle, object>(function Articl
     for (let i = 0; i < index; i++) {
       const a = articles[i]
       if (a.seen_at == null && !autoReadIds.has(a.id)) {
-        markRead(a.id)
+        markRead(a.id, true)
         count++
       }
     }
@@ -420,9 +437,55 @@ export const ArticleList = forwardRef<ArticleListHandle, object>(function Articl
     }
   }, [feedId, categoryId, flushBatch])
 
+  // Remember which unread articles were opened in the overlay; hide them once it closes
+  useEffect(() => {
+    if (!overlayUrl) return
+    const a = rawArticles.find(x => x.url === overlayUrl)
+    if (a && a.seen_at == null) overlayOpenedRef.current.add(a.id)
+  }, [overlayUrl, rawArticles])
+
+  // Mark every article of the current view (Inbox / category / feed) as read
+  const markAllRead = useCallback(async () => {
+    if (!window.confirm(t('articles.markAllReadConfirm'))) return
+    try {
+      if (feedId) {
+        await apiPost(`/api/feeds/${feedId}/mark-all-seen`)
+      } else if (categoryId) {
+        await apiPost(`/api/categories/${categoryId}/mark-all-seen`)
+      } else if (isInbox) {
+        const targets = (feedsData?.feeds ?? []).filter(f => !f.disabled && f.type !== 'clip' && f.unread_count > 0)
+        await Promise.all(targets.map(f => apiPost(`/api/feeds/${f.id}/mark-all-seen`)))
+      } else {
+        return
+      }
+    } catch {
+      toast.error(t('articles.loadError'))
+      return
+    }
+    const now = new Date().toISOString()
+    for (const a of rawArticles) trackRead(a.id)
+    setHiddenIds(prev => new Set([...prev, ...rawArticles.map(a => a.id)]))
+    await mutate(
+      (pages) => pages?.map(page => ({
+        ...page,
+        articles: page.articles.map(a => ({ ...a, seen_at: a.seen_at ?? now })),
+      })),
+      { revalidate: false },
+    )
+    void globalMutate((key: string) => typeof key === 'string' && key.startsWith('/api/feeds'))
+    void mutate()
+    toast(t('toast.markedAllRead'))
+  }, [t, feedId, categoryId, isInbox, feedsData, rawArticles, mutate, globalMutate])
+
+  useImperativeHandle(ref, () => ({
+    revalidate: () => mutate(),
+    markAllRead,
+  }), [mutate, markAllRead])
+
   // Reset autoReadIds, noFloor, showReadArticles, and keyboard focus when feed/category changes
   useEffect(() => {
     setAutoReadIds(new Set())
+    setHiddenIds(getReadIds())
     setNoFloor(false)
     setShowReadArticles(false)
     setFocusedItemId(null)
@@ -526,7 +589,7 @@ export const ArticleList = forwardRef<ArticleListHandle, object>(function Articl
             : undefined
           const swipeActions = layout === 'compact'
             ? {
-                onMarkRead: () => { if (effectiveArticle.seen_at == null) markRead(article.id) },
+                onMarkRead: () => { if (effectiveArticle.seen_at == null) markRead(article.id, true) },
                 onToggleBookmark: () => toggleFlag(effectiveArticle, 'bookmark'),
                 onToggleLike: () => toggleFlag(effectiveArticle, 'like'),
               }
@@ -609,6 +672,11 @@ export const ArticleList = forwardRef<ArticleListHandle, object>(function Articl
 
       <ArticleOverlay articleUrl={overlayUrl} onClose={() => {
         setOverlayUrl(null)
+        if (overlayOpenedRef.current.size > 0) {
+          const opened = overlayOpenedRef.current
+          overlayOpenedRef.current = new Set()
+          setHiddenIds(prev => new Set([...prev, ...opened]))
+        }
         escapeDebounceRef.current = true
         setTimeout(() => { escapeDebounceRef.current = false }, 100)
       }} />

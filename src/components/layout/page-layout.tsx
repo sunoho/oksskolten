@@ -13,6 +13,8 @@ interface PageLayoutProps {
   onBack?: () => void
   /** Title shown in detail mode header */
   detailTitle?: string | null
+  /** List mode: handler for the header "mark all as read" button */
+  onMarkAllRead?: () => void
   /** Extra FeedList props */
   feedListProps?: {
     onMarkAllRead?: () => void
@@ -21,7 +23,7 @@ interface PageLayoutProps {
   children: ReactNode
 }
 
-export function PageLayout({ mode = 'list', feedName, onBack, detailTitle, feedListProps, children }: PageLayoutProps) {
+export function PageLayout({ mode = 'list', feedName, onBack, detailTitle, onMarkAllRead, feedListProps, children }: PageLayoutProps) {
   const { sidebarOpen: drawerOpen, setSidebarOpen: setDrawerOpen } = useAppLayout()
 
   const [isScrolled, setIsScrolled] = useState(false)
@@ -51,7 +53,7 @@ export function PageLayout({ mode = 'list', feedName, onBack, detailTitle, feedL
         {mode === 'detail' ? (
           <Header mode="detail" onBack={onBack} detailTitle={detailTitle} isScrolled={isScrolled} sidebarOpen={drawerOpen} />
         ) : (
-          <Header mode="list" onMenuClick={() => setDrawerOpen(true)} feedName={feedName} isScrolled={isScrolled} sidebarOpen={drawerOpen} />
+          <Header mode="list" onMenuClick={() => setDrawerOpen(true)} feedName={feedName} onMarkAllRead={onMarkAllRead} isScrolled={isScrolled} sidebarOpen={drawerOpen} />
         )}
         <div ref={sentinelRef} className="h-0" />
         {children}

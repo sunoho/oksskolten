@@ -53,6 +53,7 @@ vi.mock('../../lib/markSeenWithQueue', () => ({
 vi.mock('../../lib/readTracker', () => ({
   trackRead: vi.fn(),
   isReadInSession: vi.fn(() => false),
+  getReadIds: vi.fn(() => new Set<number>()),
 }))
 
 vi.mock('../../hooks/use-is-touch-device', () => ({

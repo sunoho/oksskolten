@@ -84,6 +84,17 @@ export function ArticleDetail({ articleUrl, enableZapNavigation = false }: Artic
       if (isFirstSeen) {
         trackRead(article.id)
       }
+      if (isFirstSeen) {
+        // Optimistically decrement the sidebar unread count. The sidebar is not
+        // mounted on the detail page, so a plain revalidation would find nobody to refetch.
+        void globalMutate(
+          '/api/feeds',
+          (curr: { feeds?: Array<{ id: number; unread_count: number }> } | undefined) => curr?.feeds
+            ? { ...curr, feeds: curr.feeds.map(f => f.id === article.feed_id ? { ...f, unread_count: Math.max(0, f.unread_count - 1) } : f) }
+            : curr,
+          { revalidate: false },
+        )
+      }
       apiPost(`/api/articles/${article.id}/read`)
         .then(() => globalMutate((key: string) => typeof key === 'string' && key.startsWith('/api/feeds')))
         .catch(async () => {

@@ -152,10 +152,13 @@ function ArticleListPage() {
 
   const articleListRef = useRef<ArticleListHandle>(null)
   const revalidateArticles = useCallback(() => articleListRef.current?.revalidate(), [])
+  const markAllRead = useCallback(() => { void articleListRef.current?.markAllRead() }, [])
+  const canMarkAllRead = isInbox || !!feedId || !!categoryId
 
   return (
     <PageLayout
       feedName={headerName}
+      onMarkAllRead={canMarkAllRead ? markAllRead : undefined}
       feedListProps={{ onMarkAllRead: revalidateArticles, onArticleMoved: revalidateArticles }}
     >
       {isInbox && <HintBanner storageKey="hint-dismissed-inbox">{t('hint.inbox')}</HintBanner>}

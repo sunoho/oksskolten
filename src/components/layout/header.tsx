@@ -1,4 +1,5 @@
 import { useI18n } from '../../lib/i18n'
+import { CheckCheck } from 'lucide-react'
 import { IconButton } from '../ui/icon-button'
 
 interface HeaderProps {
@@ -10,9 +11,11 @@ interface HeaderProps {
   detailTitle?: string | null
   isScrolled?: boolean
   sidebarOpen?: boolean
+  /** List mode: shows a "mark all as read" button when provided */
+  onMarkAllRead?: () => void
 }
 
-export function Header({ mode, onMenuClick, onBack, feedName, detailTitle, isScrolled, sidebarOpen }: HeaderProps) {
+export function Header({ mode, onMenuClick, onBack, feedName, detailTitle, isScrolled, sidebarOpen, onMarkAllRead }: HeaderProps) {
   const { t } = useI18n()
 
   return (
@@ -46,7 +49,19 @@ export function Header({ mode, onMenuClick, onBack, feedName, detailTitle, isScr
               </span>
             )}
           </div>
-          <span className="w-8" />
+          {onMarkAllRead ? (
+            <IconButton
+              size="lg"
+              onClick={onMarkAllRead}
+              className="text-text hover:text-text"
+              aria-label={t('articles.markAllRead')}
+              title={t('articles.markAllRead')}
+            >
+              <CheckCheck size={20} strokeWidth={1.5} />
+            </IconButton>
+          ) : (
+            <span className="w-8" />
+          )}
         </>
       ) : (
         <>

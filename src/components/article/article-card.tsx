@@ -209,7 +209,7 @@ function ListCard({ article, dateMode, indicatorStyle, showUnreadIndicator, show
             <TitleFavicon domain={domain} size={16} />
             <span
               className={`text-[15px] truncate transition-colors duration-500 block min-w-0 ${
-                isUnread ? 'font-semibold text-text' : 'font-normal text-muted'
+                isUnread ? 'font-bold text-text' : 'font-normal text-muted'
               }`}
             >
               {article.title}
@@ -259,7 +259,7 @@ function GridCard({ article, dateMode, showThumbnails, onClick }: ArticleCardPro
       <div className="p-3 overflow-hidden">
         <span
           className={`text-[14px] line-clamp-2 break-words transition-colors duration-500 ${
-            isUnread ? 'font-semibold text-text' : 'font-normal text-muted'
+            isUnread ? 'font-bold text-text' : 'font-normal text-muted'
           }`}
         >
           {article.title}
@@ -305,7 +305,7 @@ function HeroCard({ article, dateMode, showThumbnails, onClick }: ArticleCardPro
       <div className="p-4">
         <span
           className={`text-[18px] line-clamp-2 transition-colors duration-500 ${
-            isUnread ? 'font-semibold text-text' : 'font-normal text-muted'
+            isUnread ? 'font-bold text-text' : 'font-normal text-muted'
           }`}
         >
           {article.title}
@@ -351,7 +351,7 @@ function SmallCard({ article, dateMode, showThumbnails, onClick }: ArticleCardPr
       <div className="flex-1 min-w-0">
         <span
           className={`text-[14px] truncate transition-colors duration-500 block ${
-            isUnread ? 'font-semibold text-text' : 'font-normal text-muted'
+            isUnread ? 'font-bold text-text' : 'font-normal text-muted'
           }`}
         >
           {article.title}
@@ -407,7 +407,7 @@ function CompactCard({ article, dateMode, indicatorStyle, showUnreadIndicator, o
         <TitleFavicon domain={domain} size={14} />
         <span
           className={`text-[14px] truncate flex-1 transition-colors duration-500 ${
-            isUnread ? 'font-medium text-text' : 'font-normal text-muted'
+            isUnread ? 'font-bold text-text' : 'font-normal text-muted'
           }`}
         >
           {article.title}

@@ -9,6 +9,11 @@ export function trackRead(id: number) {
   readIds.add(id)
 }
 
+/** Snapshot of every article id read during this session. */
+export function getReadIds(): Set<number> {
+  return new Set(readIds)
+}
+
 export function isReadInSession(id: number): boolean {
   return readIds.has(id)
 }
