@@ -13,6 +13,8 @@ import { useAppLayout } from '../../app'
 import { ArticleCard, type ArticleDisplayConfig } from './article-card'
 import { FeedMetricsBar } from '../feed/feed-metrics-bar'
 import { SwipeableArticleCard } from './swipeable-article-card'
+import { ContextMenu, ContextMenuTrigger, ContextMenuContent, ContextMenuItem } from '../ui/context-menu'
+import { CheckCheck } from 'lucide-react'
 import { articleUrlToPath } from '../../lib/url'
 import { ArticleOverlay } from './article-overlay'
 import { PullToRefresh } from '../layout/pull-to-refresh'
@@ -149,6 +151,46 @@ export const ArticleList = forwardRef<ArticleListHandle, object>(function Articl
   // Short debounce after overlay close to prevent Escape from immediately clearing focus
   const escapeDebounceRef = useRef(false)
 
+  // ---------------------------------------------------------------------------
+  // Bookmark / like toggles (shared by keyboard shortcut, desktop buttons, swipe)
+  // ---------------------------------------------------------------------------
+  const toggleFlag = useCallback((article: ArticleListItem, kind: 'bookmark' | 'like') => {
+    const field = kind === 'bookmark' ? 'bookmarked_at' : 'liked_at'
+    const next = !article[field]
+    const stamp = next ? new Date().toISOString() : null
+    // Optimistic update on the list's SWR cache
+    void mutate(
+      (pages) => pages?.map(page => ({
+        ...page,
+        articles: page.articles.map(a =>
+          a.id === article.id ? { ...a, [field]: stamp } : a
+        ),
+      })),
+      { revalidate: false },
+    )
+    // Also update the by-url cache so an open overlay (article-detail) reflects
+    // the change immediately. ArticleDetail keys its SWR off the article URL,
+    // which is a separate cache from the list and would otherwise stay stale.
+    const byUrlKey = `/api/articles/by-url?url=${encodeURIComponent(article.url)}`
+    void globalMutate(
+      byUrlKey,
+      (curr: Record<string, unknown> | undefined) => (curr ? { ...curr, [field]: stamp } : curr),
+      { revalidate: false },
+    )
+    const request = kind === 'bookmark'
+      ? apiPatch(`/api/articles/${article.id}/bookmark`, { bookmarked: next })
+      : apiPatch(`/api/articles/${article.id}/like`, { liked: next })
+    request
+      .then(() => {
+        void globalMutate((key: string) => typeof key === 'string' && key.startsWith('/api/feeds'))
+      })
+      .catch(() => {
+        // Roll back on failure
+        void mutate()
+        void globalMutate(byUrlKey)
+      })
+  }, [mutate, globalMutate])
+
   useKeyboardNavigation({
     items: articleIds,
     focusedItemId,
@@ -175,39 +217,7 @@ export const ArticleList = forwardRef<ArticleListHandle, object>(function Articl
     },
     onBookmarkToggle: (id) => {
       const article = articleMap.get(id)
-      if (!article) return
-      const next = !article.bookmarked_at
-      // Optimistic update on the list's SWR cache
-      void mutate(
-        (pages) => pages?.map(page => ({
-          ...page,
-          articles: page.articles.map(a =>
-            String(a.id) === id
-              ? { ...a, bookmarked_at: next ? new Date().toISOString() : null }
-              : a
-          ),
-        })),
-        { revalidate: false },
-      )
-      // Also update the by-url cache so an open overlay (article-detail) reflects
-      // the change immediately. ArticleDetail keys its SWR off the article URL,
-      // which is a separate cache from the list and would otherwise stay stale.
-      const byUrlKey = `/api/articles/by-url?url=${encodeURIComponent(article.url)}`
-      void globalMutate(
-        byUrlKey,
-        (curr: { bookmarked_at: string | null } | undefined) =>
-          curr ? { ...curr, bookmarked_at: next ? new Date().toISOString() : null } : curr,
-        { revalidate: false },
-      )
-      apiPatch(`/api/articles/${article.id}/bookmark`, { bookmarked: next })
-        .then(() => {
-          void globalMutate((key: string) => typeof key === 'string' && key.startsWith('/api/feeds'))
-        })
-        .catch(() => {
-          // Roll back on failure
-          void mutate()
-          void globalMutate(byUrlKey)
-        })
+      if (article) toggleFlag(article, 'bookmark')
     },
     onOpenExternal: (id) => {
       const article = articleMap.get(id)
@@ -310,6 +320,19 @@ export const ArticleList = forwardRef<ArticleListHandle, object>(function Articl
   const markReadRef = useRef(markRead)
   markReadRef.current = markRead
 
+  // Mark every article rendered above `index` as read (without opening them)
+  const markAboveRead = useCallback((index: number) => {
+    let count = 0
+    for (let i = 0; i < index; i++) {
+      const a = articles[i]
+      if (a.seen_at == null && !autoReadIds.has(a.id)) {
+        markRead(a.id)
+        count++
+      }
+    }
+    if (count > 0) toast(t('toast.markedAboveRead', { count: String(count) }))
+  }, [articles, autoReadIds, markRead, t])
+
   const isAutoMarkEnabled = autoMarkRead === 'on'
   const isTouchDevice = useIsTouchDevice()
   const listRef = useRef<HTMLElement>(null)
@@ -406,7 +429,7 @@ export const ArticleList = forwardRef<ArticleListHandle, object>(function Articl
   }, [feedId, categoryId, setFocusedItemId])
 
   return (
-    <main ref={listRef} className="max-w-2xl mx-auto" role={!isGridLayout ? 'listbox' : undefined}>
+    <main ref={listRef} className="w-full" role={!isGridLayout ? 'listbox' : undefined}>
       {isTouchDevice && <PullToRefresh onRefresh={async () => {
         if (feedId) {
           const result = await startFeedFetch(feedId)
@@ -494,7 +517,21 @@ export const ArticleList = forwardRef<ArticleListHandle, object>(function Articl
             ...displayConfig,
           }
           const isKbFocused = focusedItemId === String(article.id)
-          return (
+          const isRowLayout = layout === 'list' || layout === 'compact'
+          const desktopActions = !isTouchDevice && isRowLayout
+            ? {
+                onToggleBookmark: () => toggleFlag(effectiveArticle, 'bookmark'),
+                onToggleLike: () => toggleFlag(effectiveArticle, 'like'),
+              }
+            : undefined
+          const swipeActions = layout === 'compact'
+            ? {
+                onMarkRead: () => { if (effectiveArticle.seen_at == null) markRead(article.id) },
+                onToggleBookmark: () => toggleFlag(effectiveArticle, 'bookmark'),
+                onToggleLike: () => toggleFlag(effectiveArticle, 'like'),
+              }
+            : undefined
+          const row = (
             <div
               key={article.id}
               data-article-id={article.id}
@@ -512,12 +549,27 @@ export const ArticleList = forwardRef<ArticleListHandle, object>(function Articl
               }}
             >
               {isTouchDevice ? (
-                <SwipeableArticleCard {...cardProps} />
+                <SwipeableArticleCard {...cardProps} swipeActions={swipeActions} />
               ) : (
-                <ArticleCard {...cardProps} />
+                <ArticleCard {...cardProps} actions={desktopActions} />
               )}
             </div>
           )
+          // Right-click menu (desktop, list / compact layouts)
+          if (!isTouchDevice && isRowLayout) {
+            return (
+              <ContextMenu key={article.id}>
+                <ContextMenuTrigger asChild>{row}</ContextMenuTrigger>
+                <ContextMenuContent>
+                  <ContextMenuItem onSelect={() => markAboveRead(index)} disabled={index === 0}>
+                    <CheckCheck size={16} strokeWidth={1.5} />
+                    {t('article.markAboveRead')}
+                  </ContextMenuItem>
+                </ContextMenuContent>
+              </ContextMenu>
+            )
+          }
+          return row
         })}
       </div>
 

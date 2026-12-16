@@ -46,6 +46,11 @@ export function useSwipeDrawer(
   useEffect(() => {
     const onTouchStart = (e: TouchEvent) => {
       if (window.innerWidth >= MD_BREAKPOINT) return
+      // Rows with their own horizontal swipe gestures opt out of the drawer swipe
+      if (e.target instanceof Element && e.target.closest('[data-no-drawer-swipe]')) {
+        touchStart.current = null
+        return
+      }
       const touch = e.touches[0]
       touchStart.current = { x: touch.clientX, y: touch.clientY }
     }

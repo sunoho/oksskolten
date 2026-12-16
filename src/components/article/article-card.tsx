@@ -1,4 +1,5 @@
 import { useState, memo } from 'react'
+import { Bookmark, ThumbsUp } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { useI18n } from '../../lib/i18n'
 import { isReadInSession } from '../../lib/readTracker'
@@ -14,11 +15,70 @@ export interface ArticleDisplayConfig {
   showThumbnails: boolean
 }
 
+export interface ArticleCardActions {
+  onToggleBookmark: () => void
+  onToggleLike: () => void
+}
+
 interface ArticleCardProps extends ArticleDisplayConfig {
   article: ArticleListItem
   layout?: LayoutName
   isFeatured?: boolean
   onClick?: (e: React.MouseEvent<HTMLAnchorElement>) => void
+  /** When set (desktop only), bookmark / like buttons are shown to the right of the date */
+  actions?: ArticleCardActions
+}
+
+/** Small favicon placed in front of an article title */
+function TitleFavicon({ domain, size = 14 }: { domain: string | null; size?: number }) {
+  const [failed, setFailed] = useState(false)
+  if (!domain || failed) return null
+  return (
+    <img
+      src={`https://www.google.com/s2/favicons?sz=32&domain=${domain}`}
+      alt=""
+      width={size}
+      height={size}
+      loading="lazy"
+      className="shrink-0"
+      onError={() => setFailed(true)}
+    />
+  )
+}
+
+/** Read-later / like buttons (desktop). Fixed size so hovering never shifts the layout. */
+function CardActionButtons({ article, actions }: { article: ArticleListItem; actions: ArticleCardActions }) {
+  const { t } = useI18n()
+  const bookmarked = !!article.bookmarked_at
+  const liked = !!article.liked_at
+  const stop = (fn: () => void) => (e: React.MouseEvent) => {
+    e.preventDefault()
+    e.stopPropagation()
+    fn()
+  }
+  const base = 'w-5 h-5 -my-0.5 inline-flex items-center justify-center rounded transition-colors hover:bg-border/60'
+  return (
+    <span className="hidden md:inline-flex items-center gap-0.5 shrink-0 ml-1">
+      <button
+        type="button"
+        onClick={stop(actions.onToggleBookmark)}
+        aria-pressed={bookmarked}
+        title={bookmarked ? t('article.removeBookmark') : t('article.addBookmark')}
+        className={`${base} ${bookmarked ? 'text-accent' : 'text-muted/60 hover:text-text'}`}
+      >
+        <Bookmark className="w-3.5 h-3.5" fill={bookmarked ? 'currentColor' : 'none'} />
+      </button>
+      <button
+        type="button"
+        onClick={stop(actions.onToggleLike)}
+        aria-pressed={liked}
+        title={liked ? t('article.removeLike') : t('article.addLike')}
+        className={`${base} ${liked ? 'text-accent' : 'text-muted/60 hover:text-text'}`}
+      >
+        <ThumbsUp className="w-3.5 h-3.5" fill={liked ? 'currentColor' : 'none'} />
+      </button>
+    </span>
+  )
 }
 
 function Thumbnail({ src, articleUrl, className }: { src: string | null; articleUrl: string; className?: string }) {
@@ -123,7 +183,7 @@ function useCardBase(article: ArticleListItem, dateMode: 'relative' | 'absolute'
 }
 
 /** List layout — classic single-column (current default) */
-function ListCard({ article, dateMode, indicatorStyle, showUnreadIndicator, showThumbnails, onClick }: ArticleCardProps) {
+function ListCard({ article, dateMode, indicatorStyle, showUnreadIndicator, showThumbnails, onClick, actions }: ArticleCardProps) {
   const { isUnread, domain, dateText, href, handleClick, originalUrl } = useCardBase(article, dateMode, onClick)
   const showIndicator = isUnread && showUnreadIndicator
 
@@ -132,7 +192,7 @@ function ListCard({ article, dateMode, indicatorStyle, showUnreadIndicator, show
       href={href}
       data-original-url={originalUrl}
       onClick={handleClick}
-      className={`article-card block w-full text-left border-b border-border py-3 px-4 md:px-6 transition-[background-color,transform,box-shadow,border-color] duration-100 hover:bg-hover hover:-translate-y-px hover:shadow-sm select-none no-underline text-inherit ${
+      className={`article-card block w-full text-left border-b border-border py-3 px-4 md:px-6 transition-[background-color,box-shadow,border-color] duration-100 hover:bg-hover hover:shadow-sm select-none no-underline text-inherit ${
         indicatorStyle === 'line'
           ? `border-l-2 transition-[border-color] duration-500 ${showIndicator ? 'border-l-accent' : 'border-l-transparent'}`
           : ''
@@ -145,13 +205,16 @@ function ListCard({ article, dateMode, indicatorStyle, showUnreadIndicator, show
           </div>
         )}
         <div className="flex-1 min-w-0">
-          <span
-            className={`text-[15px] truncate transition-colors duration-500 block ${
-              isUnread ? 'font-semibold text-text' : 'font-normal text-muted'
-            }`}
-          >
-            {article.title}
-          </span>
+          <div className="flex items-center gap-1.5 min-w-0">
+            <TitleFavicon domain={domain} size={16} />
+            <span
+              className={`text-[15px] truncate transition-colors duration-500 block min-w-0 ${
+                isUnread ? 'font-semibold text-text' : 'font-normal text-muted'
+              }`}
+            >
+              {article.title}
+            </span>
+          </div>
           {article.excerpt && (
             <p className="text-[13px] text-muted truncate mt-0.5">
               {article.excerpt}
@@ -172,6 +235,7 @@ function ListCard({ article, dateMode, indicatorStyle, showUnreadIndicator, show
               </>
             )}
             <span className="shrink-0">{dateText}</span>
+            {actions && <CardActionButtons article={article} actions={actions} />}
           </div>
         </div>
         {showThumbnails && <Thumbnail src={article.og_image} articleUrl={article.url} />}
@@ -189,7 +253,7 @@ function GridCard({ article, dateMode, showThumbnails, onClick }: ArticleCardPro
       href={href}
       data-original-url={originalUrl}
       onClick={handleClick}
-      className="article-card block border border-border rounded-lg overflow-hidden transition-[background-color,transform,box-shadow] duration-100 hover:bg-hover hover:-translate-y-px hover:shadow-sm select-none no-underline text-inherit"
+      className="article-card block border border-border rounded-lg overflow-hidden transition-[background-color,box-shadow] duration-100 hover:bg-hover hover:shadow-sm select-none no-underline text-inherit"
     >
       {showThumbnails && <LargeThumbnail src={article.og_image} articleUrl={article.url} />}
       <div className="p-3 overflow-hidden">
@@ -235,7 +299,7 @@ function HeroCard({ article, dateMode, showThumbnails, onClick }: ArticleCardPro
       href={href}
       data-original-url={originalUrl}
       onClick={handleClick}
-      className="article-card block border border-border rounded-lg overflow-hidden transition-[background-color,transform,box-shadow] duration-100 hover:bg-hover hover:-translate-y-px hover:shadow-sm select-none no-underline text-inherit mb-4"
+      className="article-card block border border-border rounded-lg overflow-hidden transition-[background-color,box-shadow] duration-100 hover:bg-hover hover:shadow-sm select-none no-underline text-inherit mb-4"
     >
       {showThumbnails && <LargeThumbnail src={article.og_image} articleUrl={article.url} />}
       <div className="p-4">
@@ -281,7 +345,7 @@ function SmallCard({ article, dateMode, showThumbnails, onClick }: ArticleCardPr
       href={href}
       data-original-url={originalUrl}
       onClick={handleClick}
-      className="article-card flex gap-3 border-b border-border py-2 px-4 md:px-6 transition-[background-color,transform,box-shadow] duration-100 hover:bg-hover hover:-translate-y-px hover:shadow-sm select-none no-underline text-inherit"
+      className="article-card flex gap-3 border-b border-border py-2 px-4 md:px-6 transition-[background-color,box-shadow] duration-100 hover:bg-hover hover:shadow-sm select-none no-underline text-inherit"
     >
       {showThumbnails && <Thumbnail src={article.og_image} articleUrl={article.url} className="w-12 h-12" />}
       <div className="flex-1 min-w-0">
@@ -319,8 +383,8 @@ function SmallCard({ article, dateMode, showThumbnails, onClick }: ArticleCardPr
 }
 
 /** Compact layout — title and date only */
-function CompactCard({ article, dateMode, indicatorStyle, showUnreadIndicator, onClick }: ArticleCardProps) {
-  const { isUnread, dateText, href, handleClick, originalUrl } = useCardBase(article, dateMode, onClick)
+function CompactCard({ article, dateMode, indicatorStyle, showUnreadIndicator, onClick, actions }: ArticleCardProps) {
+  const { isUnread, domain, dateText, href, handleClick, originalUrl } = useCardBase(article, dateMode, onClick)
   const showIndicator = isUnread && showUnreadIndicator
 
   return (
@@ -340,6 +404,7 @@ function CompactCard({ article, dateMode, indicatorStyle, showUnreadIndicator, o
             <span className={`w-1.5 h-1.5 rounded-full bg-accent transition-opacity duration-500 ${showIndicator ? 'opacity-100' : 'opacity-0'}`} />
           </div>
         )}
+        <TitleFavicon domain={domain} size={14} />
         <span
           className={`text-[14px] truncate flex-1 transition-colors duration-500 ${
             isUnread ? 'font-medium text-text' : 'font-normal text-muted'
@@ -348,6 +413,7 @@ function CompactCard({ article, dateMode, indicatorStyle, showUnreadIndicator, o
           {article.title}
         </span>
         <span className="text-[11px] text-muted shrink-0 ml-2">{dateText}</span>
+        {actions && <CardActionButtons article={article} actions={actions} />}
       </div>
     </a>
   )

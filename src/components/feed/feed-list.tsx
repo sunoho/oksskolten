@@ -374,6 +374,15 @@ export function FeedList({ isOpen, onClose, onBackdropClose, onCollapse, onMarkA
     const isCollapsed = category.collapsed === 1
     const isSelected = selectedCategoryId === category.id
 
+    // Hide categories that have no unread articles. Keep the category that is
+    // currently open (or contains the open feed) and show everything while a
+    // feed is being dragged so it can still be dropped into any category.
+    const containsSelectedFeed = selectedFeedId != null && categoryFeeds.some(f => f.id === selectedFeedId)
+    const isFetching = categoryFeeds.some(f => progress.has(f.id))
+    if (unreadCount === 0 && !isSelected && !containsSelectedFeed && !isFetching && !isDragging) {
+      return null
+    }
+
     const isRenaming = renaming?.type === 'category' && renaming.category.id === category.id
     if (isRenaming && renaming?.type === 'category') {
       return (
