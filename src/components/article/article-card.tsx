@@ -3,6 +3,7 @@ import { Bookmark, ThumbsUp } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { useI18n } from '../../lib/i18n'
 import { isReadInSession } from '../../lib/readTracker'
+import { HatenaCount } from '../hatena/hatena-count'
 import { extractDomain, articleUrlToPath } from '../../lib/url'
 import { formatDate, formatRelativeDate } from '../../lib/dateFormat'
 import type { ArticleListItem } from '../../../shared/types'
@@ -234,7 +235,8 @@ function ListCard({ article, dateMode, indicatorStyle, showUnreadIndicator, show
                 <span className="mx-0.5 shrink-0">·</span>
               </>
             )}
-            <span className="shrink-0">{dateText}</span>
+            <HatenaCount url={article.url} />
+<span className="shrink-0">{dateText}</span>
             {actions && <CardActionButtons article={article} actions={actions} />}
           </div>
         </div>
@@ -283,7 +285,8 @@ function GridCard({ article, dateMode, showThumbnails, onClick }: ArticleCardPro
               <span className="mx-0.5 shrink-0">·</span>
             </>
           )}
-          <span className="shrink-0">{dateText}</span>
+          <HatenaCount url={article.url} />
+<span className="shrink-0">{dateText}</span>
         </div>
       </div>
     </a>
@@ -329,7 +332,8 @@ function HeroCard({ article, dateMode, showThumbnails, onClick }: ArticleCardPro
               <span className="mx-0.5">·</span>
             </>
           )}
-          <span>{dateText}</span>
+          <HatenaCount url={article.url} />
+<span>{dateText}</span>
         </div>
       </div>
     </a>
@@ -375,7 +379,8 @@ function SmallCard({ article, dateMode, showThumbnails, onClick }: ArticleCardPr
               <span className="mx-0.5 shrink-0">·</span>
             </>
           )}
-          <span className="shrink-0">{dateText}</span>
+          <HatenaCount url={article.url} />
+<span className="shrink-0">{dateText}</span>
         </div>
       </div>
     </a>
@@ -412,7 +417,8 @@ function CompactCard({ article, dateMode, indicatorStyle, showUnreadIndicator, o
         >
           {article.title}
         </span>
-        <span className="text-[11px] text-muted shrink-0 ml-2">{dateText}</span>
+        <HatenaCount url={article.url} className="ml-2 text-[11px]" />
+        <span className="text-[11px] text-muted shrink-0 ml-1">{dateText}</span>
         {actions && <CardActionButtons article={article} actions={actions} />}
       </div>
     </a>

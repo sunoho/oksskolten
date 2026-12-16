@@ -2,6 +2,7 @@ import { useI18n } from '../../lib/i18n'
 import { useAppLayout } from '../../app'
 import { Separator } from '@/components/ui/separator'
 import { ProviderConfigSection } from './sections/provider-config-section'
+import { HatenaSettings } from '../../components/settings/hatena-settings'
 import { TaskModelSection } from './sections/task-model-section'
 
 export function IntegrationTab() {
@@ -13,6 +14,8 @@ export function IntegrationTab() {
       <ProviderConfigSection t={t} settings={settings} />
       <Separator />
       <TaskModelSection settings={settings} t={t} />
+      <Separator />
+      <HatenaSettings />
     </>
   )
 }

@@ -94,8 +94,42 @@ function extractId(path: string, pattern: RegExp): number | null {
 }
 
 // --- GET (SWR fetcher signature) ---
+// Demo Hatena Bookmark state (in-memory)
+const demoHatena = { bookmarked: new Set<string>(), private: false }
+function demoHatenaCount(u: string): number {
+  let h = 0
+  for (const c of u) h = (h * 31 + c.charCodeAt(0)) >>> 0
+  return h % 5 === 0 ? 0 : h % 240
+}
+
 export async function demoFetcher(url: string): Promise<unknown> {
   const { path, params } = parsePath(url)
+
+  if (path === '/api/hatena/status') {
+    return { configured: true, connected: true, user: 'demo-user', private: demoHatena.private }
+  }
+  if (path === '/api/hatena/config') {
+    return { configured: true, connected: true, user: 'demo-user', private: demoHatena.private, consumerKey: 'demo-consumer-key' }
+  }
+  if (path === '/api/hatena/counts') {
+    const counts: Record<string, number> = {}
+    for (const u of params.getAll('url')) counts[u] = demoHatenaCount(u) + (demoHatena.bookmarked.has(u) ? 1 : 0)
+    return { counts }
+  }
+  if (path === '/api/hatena/bookmark') {
+    return { bookmarked: demoHatena.bookmarked.has(params.get('url') ?? ''), connected: true }
+  }
+  if (path === '/api/hatena/comments') {
+    const u = params.get('url') ?? ''
+    return {
+      count: demoHatenaCount(u),
+      entry_url: null,
+      comments: [
+        { user: 'alice', comment: 'とても参考になりました。あとで読み返します。', tags: ['あとで読む', 'tech'], timestamp: '2026/03/04 10:12' },
+        { user: 'bob', comment: 'Interesting numbers, worth a look.', tags: ['security'], timestamp: '2026/03/04 12:40' },
+      ],
+    }
+  }
 
   if (path === '/api/feeds') {
     return demoStore.getFeeds()
@@ -204,6 +238,16 @@ export async function demoFetcher(url: string): Promise<unknown> {
 // --- POST ---
 export async function demoApiPost(url: string, body?: unknown): Promise<unknown> {
   const { path } = parsePath(url)
+
+  if (path === '/api/hatena/bookmark') {
+    demoHatena.bookmarked.add(asBody<{ url: string }>(body).url)
+    return { ok: true, bookmarked: true, private: demoHatena.private }
+  }
+  if (path === '/api/hatena/config') {
+    const b = asBody<{ private?: boolean }>(body)
+    if (b.private !== undefined) demoHatena.private = b.private
+    return { ok: true }
+  }
 
   // POST /api/feeds is handled by the fetch interceptor (SSE response)
 
@@ -318,7 +362,12 @@ export async function demoApiPatch(url: string, body: unknown): Promise<unknown>
 
 // --- DELETE ---
 export async function demoApiDelete(url: string): Promise<unknown> {
-  const { path } = parsePath(url)
+  const { path, params } = parsePath(url)
+
+  if (path === '/api/hatena/bookmark') {
+    demoHatena.bookmarked.delete(params.get('url') ?? '')
+    return { ok: true, bookmarked: false }
+  }
 
   // /api/feeds/:id
   const feedId = extractId(path, /^\/api\/feeds\/(\d+)$/)

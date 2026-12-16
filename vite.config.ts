@@ -127,7 +127,8 @@ export default defineConfig(({ mode }) => {
                 && url.pathname !== '/api/login'
                 && url.pathname !== '/api/logout'
                 && !url.pathname.startsWith('/api/auth/')
-                && !url.pathname.startsWith('/api/oauth/'),
+                && !url.pathname.startsWith('/api/oauth/')
+                && !url.pathname.startsWith('/api/hatena/'),
               handler: 'NetworkFirst',
               options: {
                 cacheName: 'api',
