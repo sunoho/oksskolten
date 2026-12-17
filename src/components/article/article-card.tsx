@@ -3,6 +3,7 @@ import { Bookmark, ThumbsUp } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { useI18n } from '../../lib/i18n'
 import { isReadInSession } from '../../lib/readTracker'
+import { openInBackgroundTab } from '../../lib/listNavigation'
 import { HatenaCount } from '../hatena/hatena-count'
 import { extractDomain, articleUrlToPath } from '../../lib/url'
 import { formatDate, formatRelativeDate } from '../../lib/dateFormat'
@@ -174,8 +175,14 @@ function useCardBase(article: ArticleListItem, dateMode: 'relative' | 'absolute'
   const href = articleUrlToPath(article.url)
 
   const handleClick = (e: React.MouseEvent<HTMLAnchorElement>) => {
+    // Ctrl/Cmd+click: open the original article in a background tab
+    if (e.ctrlKey || e.metaKey) {
+      e.preventDefault()
+      openInBackgroundTab(article.url)
+      return
+    }
     if (onClick) { onClick(e); return }
-    if (e.metaKey || e.ctrlKey || e.button === 1) return
+    if (e.button === 1) return
     e.preventDefault()
     void navigate(href)
   }

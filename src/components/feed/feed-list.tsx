@@ -1,3 +1,4 @@
+import { markSidebarNavigation } from '../../lib/listNavigation'
 import { useState, useMemo, useEffect } from 'react'
 import { useNavigate, useLocation, useParams } from 'react-router-dom'
 import useSWR from 'swr'
@@ -479,7 +480,7 @@ export function FeedList({ isOpen, onClose, onBackdropClose, onCollapse, onMarkA
       >
         <FeedListHeader onClose={onClose} onCollapse={onCollapse} />
 
-        <nav className="flex-1 overflow-y-auto overscroll-contain py-2 px-2">
+        <nav className="flex-1 overflow-y-auto overscroll-contain py-2 px-2" onClickCapture={markSidebarNavigation}>
           <SidebarNavItem icon={Inbox} label={t('feeds.inbox')} selected={isInbox && selectedFeedId === null} onClick={() => { void navigate('/inbox'); onClose() }} badge={totalUnread > 0 ? <UnreadBadge count={totalUnread} /> : undefined} />
 
           <SidebarNavItem icon={Search} label={t('search.title')} onClick={() => setSearchOpen(true)} className="group/search">

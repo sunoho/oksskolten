@@ -6,15 +6,16 @@ import { useSWRConfig } from 'swr'
 import { fetcher } from '../../lib/fetcher'
 import { markSeenOnServer } from '../../lib/markSeenWithQueue'
 import { useI18n } from '../../lib/i18n'
-import { trackRead, getReadIds } from '../../lib/readTracker'
+import { trackRead, getReadIds, isReadInSession } from '../../lib/readTracker'
+import { isRecentSidebarNavigation, openInBackgroundTab } from '../../lib/listNavigation'
 import { useIsTouchDevice } from '../../hooks/use-is-touch-device'
 import { useClipFeedId } from '../../hooks/use-clip-feed-id'
 import { useAppLayout } from '../../app'
 import { ArticleCard, type ArticleDisplayConfig } from './article-card'
 import { FeedMetricsBar } from '../feed/feed-metrics-bar'
 import { SwipeableArticleCard } from './swipeable-article-card'
-import { ContextMenu, ContextMenuTrigger, ContextMenuContent, ContextMenuItem } from '../ui/context-menu'
-import { CheckCheck } from 'lucide-react'
+import { ContextMenu, ContextMenuTrigger, ContextMenuContent, ContextMenuItem, ContextMenuSeparator } from '../ui/context-menu'
+import { CheckCheck, ExternalLink, ListChecks } from 'lucide-react'
 import { articleUrlToPath } from '../../lib/url'
 import { ArticleOverlay } from './article-overlay'
 import { PullToRefresh } from '../layout/pull-to-refresh'
@@ -107,12 +108,10 @@ export const ArticleList = forwardRef<ArticleListHandle, object>(function Articl
     },
   )
 
-  // Ids hidden from unread-only lists. Seeded with everything read earlier in this
-  // session (e.g. in the article page) so those rows vanish when the list is shown again;
-  // explicit actions (swipe, "mark above", "mark all", closing the overlay) add to it.
-  // Articles that merely scrolled past are NOT hidden, to avoid layout jumps.
-  const [hiddenIds, setHiddenIds] = useState<Set<number>>(() => getReadIds())
-  const overlayOpenedRef = useRef(new Set<number>())
+  // Ids hidden from unread-only lists. Read articles stay visible (shown as read) until the
+  // user picks Inbox / a category / etc. in the sidebar; only then everything read in this
+  // session is dropped from the list.
+  const [hiddenIds, setHiddenIds] = useState<Set<number>>(() => isRecentSidebarNavigation() ? getReadIds() : new Set())
 
   const rawArticles = useMemo(() => data ? data.flatMap(page => page.articles) : [], [data])
   const articles = useMemo(
@@ -313,15 +312,7 @@ export const ArticleList = forwardRef<ArticleListHandle, object>(function Articl
   }, [flushBatch])
 
   // Mark an article as read: instant UI update + queue for server batch
-  const markRead = useCallback((articleId: number, hide = false) => {
-    if (hide) {
-      setHiddenIds(prev => {
-        if (prev.has(articleId)) return prev
-        const next = new Set(prev)
-        next.add(articleId)
-        return next
-      })
-    }
+  const markRead = useCallback((articleId: number) => {
     setAutoReadIds(prev => {
       if (prev.has(articleId)) return prev
       const next = new Set(prev)
@@ -343,11 +334,24 @@ export const ArticleList = forwardRef<ArticleListHandle, object>(function Articl
     for (let i = 0; i < index; i++) {
       const a = articles[i]
       if (a.seen_at == null && !autoReadIds.has(a.id)) {
-        markRead(a.id, true)
+        markRead(a.id)
         count++
       }
     }
     if (count > 0) toast(t('toast.markedAboveRead', { count: String(count) }))
+  }, [articles, autoReadIds, markRead, t])
+
+  // Mark every loaded article rendered below `index` as read (without opening them)
+  const markBelowRead = useCallback((index: number) => {
+    let count = 0
+    for (let i = index + 1; i < articles.length; i++) {
+      const a = articles[i]
+      if (a.seen_at == null && !autoReadIds.has(a.id)) {
+        markRead(a.id)
+        count++
+      }
+    }
+    if (count > 0) toast(t('toast.markedBelowRead', { count: String(count) }))
   }, [articles, autoReadIds, markRead, t])
 
   const isAutoMarkEnabled = autoMarkRead === 'on'
@@ -437,11 +441,13 @@ export const ArticleList = forwardRef<ArticleListHandle, object>(function Articl
     }
   }, [feedId, categoryId, flushBatch])
 
-  // Remember which unread articles were opened in the overlay; hide them once it closes
+  // Articles opened in the overlay are read there; show them as read right away
   useEffect(() => {
     if (!overlayUrl) return
     const a = rawArticles.find(x => x.url === overlayUrl)
-    if (a && a.seen_at == null) overlayOpenedRef.current.add(a.id)
+    if (a && a.seen_at == null) {
+      setAutoReadIds(prev => (prev.has(a.id) ? prev : new Set(prev).add(a.id)))
+    }
   }, [overlayUrl, rawArticles])
 
   // Mark every article of the current view (Inbox / category / feed) as read
@@ -464,7 +470,6 @@ export const ArticleList = forwardRef<ArticleListHandle, object>(function Articl
     }
     const now = new Date().toISOString()
     for (const a of rawArticles) trackRead(a.id)
-    setHiddenIds(prev => new Set([...prev, ...rawArticles.map(a => a.id)]))
     await mutate(
       (pages) => pages?.map(page => ({
         ...page,
@@ -473,7 +478,6 @@ export const ArticleList = forwardRef<ArticleListHandle, object>(function Articl
       { revalidate: false },
     )
     void globalMutate((key: string) => typeof key === 'string' && key.startsWith('/api/feeds'))
-    void mutate()
     toast(t('toast.markedAllRead'))
   }, [t, feedId, categoryId, isInbox, feedsData, rawArticles, mutate, globalMutate])
 
@@ -485,11 +489,19 @@ export const ArticleList = forwardRef<ArticleListHandle, object>(function Articl
   // Reset autoReadIds, noFloor, showReadArticles, and keyboard focus when feed/category changes
   useEffect(() => {
     setAutoReadIds(new Set())
-    setHiddenIds(getReadIds())
+    setHiddenIds(isRecentSidebarNavigation() ? getReadIds() : new Set())
     setNoFloor(false)
     setShowReadArticles(false)
     setFocusedItemId(null)
   }, [feedId, categoryId, setFocusedItemId])
+
+  // Sidebar navigation (also when re-selecting the current view): refresh the list and
+  // drop the articles that were read in the meantime.
+  useEffect(() => {
+    if (!isRecentSidebarNavigation()) return
+    setHiddenIds(getReadIds())
+    void mutate()
+  }, [location.key, mutate])
 
   return (
     <main ref={listRef} className="w-full" role={!isGridLayout ? 'listbox' : undefined}>
@@ -589,7 +601,7 @@ export const ArticleList = forwardRef<ArticleListHandle, object>(function Articl
             : undefined
           const swipeActions = layout === 'compact'
             ? {
-                onMarkRead: () => { if (effectiveArticle.seen_at == null) markRead(article.id, true) },
+                onMarkRead: () => { if (effectiveArticle.seen_at == null) markRead(article.id) },
                 onToggleBookmark: () => toggleFlag(effectiveArticle, 'bookmark'),
                 onToggleLike: () => toggleFlag(effectiveArticle, 'like'),
               }
@@ -598,7 +610,7 @@ export const ArticleList = forwardRef<ArticleListHandle, object>(function Articl
             <div
               key={article.id}
               data-article-id={article.id}
-              data-article-unread={article.seen_at == null && !isAutoRead ? '1' : '0'}
+              data-article-unread={article.seen_at == null && !isAutoRead && !isReadInSession(article.id) ? '1' : '0'}
               aria-selected={isKbFocused || undefined}
               className={layout === 'magazine' && index === 0 ? 'col-span-full' : ''}
               style={isKbFocused ? {
@@ -624,10 +636,25 @@ export const ArticleList = forwardRef<ArticleListHandle, object>(function Articl
               <ContextMenu key={article.id}>
                 <ContextMenuTrigger asChild>{row}</ContextMenuTrigger>
                 <ContextMenuContent>
+                  <ContextMenuItem onSelect={() => openInBackgroundTab(article.url)}>
+                    <ExternalLink size={16} strokeWidth={1.5} />
+                    {t('article.openOriginal')}
+                  </ContextMenuItem>
+                  <ContextMenuSeparator />
                   <ContextMenuItem onSelect={() => markAboveRead(index)} disabled={index === 0}>
                     <CheckCheck size={16} strokeWidth={1.5} />
                     {t('article.markAboveRead')}
                   </ContextMenuItem>
+                  <ContextMenuItem onSelect={() => markBelowRead(index)} disabled={index === articles.length - 1}>
+                    <CheckCheck size={16} strokeWidth={1.5} />
+                    {t('article.markBelowRead')}
+                  </ContextMenuItem>
+                  {(isInbox || !!feedId || !!categoryId) && (
+                    <ContextMenuItem onSelect={() => { void markAllRead() }}>
+                      <ListChecks size={16} strokeWidth={1.5} />
+                      {t('article.markAllReadMenu')}
+                    </ContextMenuItem>
+                  )}
                 </ContextMenuContent>
               </ContextMenu>
             )
@@ -672,11 +699,6 @@ export const ArticleList = forwardRef<ArticleListHandle, object>(function Articl
 
       <ArticleOverlay articleUrl={overlayUrl} onClose={() => {
         setOverlayUrl(null)
-        if (overlayOpenedRef.current.size > 0) {
-          const opened = overlayOpenedRef.current
-          overlayOpenedRef.current = new Set()
-          setHiddenIds(prev => new Set([...prev, ...opened]))
-        }
         escapeDebounceRef.current = true
         setTimeout(() => { escapeDebounceRef.current = false }, 100)
       }} />
