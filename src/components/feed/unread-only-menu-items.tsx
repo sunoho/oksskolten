@@ -14,11 +14,11 @@ export function UnreadOnlyMenuItems() {
 
   return (
     <>
-      <ContextMenuItem onSelect={() => settings.setCategoryUnreadOnly('on')} disabled={isOn}>
+      <ContextMenuItem onSelect={() => settings.setCategoryUnreadOnly('off')} disabled={!isOn}>
         <Eye size={16} strokeWidth={1.5} />
         {t('menu.showUnread')}
       </ContextMenuItem>
-      <ContextMenuItem onSelect={() => settings.setCategoryUnreadOnly('off')} disabled={!isOn}>
+      <ContextMenuItem onSelect={() => settings.setCategoryUnreadOnly('on')} disabled={isOn}>
         <EyeOff size={16} strokeWidth={1.5} />
         {t('menu.hideUnread')}
       </ContextMenuItem>

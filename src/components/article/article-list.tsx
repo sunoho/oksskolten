@@ -70,8 +70,8 @@ export const ArticleList = forwardRef<ArticleListHandle, object>(function Articl
   const [showReadArticles, setShowReadArticles] = useState(false)
   const unreadOnlySetting = settings.categoryUnreadOnly
   const categoryUnreadOnly = !!categoryId && unreadOnlySetting === 'on'
-  // Read articles are hidden (Inbox and categories) only while the setting is on
-  const unreadOnly = (isInbox && unreadOnlySetting === 'on') || (categoryUnreadOnly && !showReadArticles)
+  // Inbox is always unread-only; categories follow the setting
+  const unreadOnly = isInbox || (categoryUnreadOnly && !showReadArticles)
   const bookmarkedOnly = isBookmarks
   const likedOnly = isLikes
   const readOnly = isHistory
@@ -511,10 +511,11 @@ export const ArticleList = forwardRef<ArticleListHandle, object>(function Articl
   useEffect(() => {
     if (prevUnreadOnlySetting.current === unreadOnlySetting) return
     prevUnreadOnlySetting.current = unreadOnlySetting
+    if (isInbox) return
     setHiddenIds(unreadOnlySetting === 'on' ? getReadIds() : new Set())
     setShowReadArticles(false)
     void mutate()
-  }, [unreadOnlySetting, mutate])
+  }, [unreadOnlySetting, isInbox, mutate])
 
   return (
     <main ref={listRef} className="w-full" role={!isGridLayout ? 'listbox' : undefined}>
@@ -651,7 +652,7 @@ export const ArticleList = forwardRef<ArticleListHandle, object>(function Articl
               <ContextMenu key={article.id}>
                 <ContextMenuTrigger asChild>{row}</ContextMenuTrigger>
                 <ContextMenuContent>
-                  <ContextMenuItem onSelect={() => openInBackgroundTab(article.url)}>
+                  <ContextMenuItem onSelect={() => { openInBackgroundTab(article.url); markReadIfUnread() }}>
                     <ExternalLink size={16} strokeWidth={1.5} />
                     {t('article.openOriginal')}
                   </ContextMenuItem>
