@@ -13,6 +13,7 @@ import { useClipFeedId } from '../../hooks/use-clip-feed-id'
 import { useAppLayout } from '../../app'
 import { ArticleCard, type ArticleDisplayConfig } from './article-card'
 import { FeedMetricsBar } from '../feed/feed-metrics-bar'
+import { UnreadOnlyMenuItems } from '../feed/unread-only-menu-items'
 import { SwipeableArticleCard } from './swipeable-article-card'
 import { ContextMenu, ContextMenuTrigger, ContextMenuContent, ContextMenuItem, ContextMenuSeparator } from '../ui/context-menu'
 import { CheckCheck, ExternalLink, ListChecks } from 'lucide-react'
@@ -67,8 +68,10 @@ export const ArticleList = forwardRef<ArticleListHandle, object>(function Articl
   const currentFeed = feedId && feedsData ? feedsData.feeds.find(f => f.id === feedId) : undefined
   const categoryId = categoryIdParam ? Number(categoryIdParam) : undefined
   const [showReadArticles, setShowReadArticles] = useState(false)
-  const categoryUnreadOnly = !!categoryId && settings.categoryUnreadOnly === 'on'
-  const unreadOnly = isInbox || (categoryUnreadOnly && !showReadArticles)
+  const unreadOnlySetting = settings.categoryUnreadOnly
+  const categoryUnreadOnly = !!categoryId && unreadOnlySetting === 'on'
+  // Read articles are hidden (Inbox and categories) only while the setting is on
+  const unreadOnly = (isInbox && unreadOnlySetting === 'on') || (categoryUnreadOnly && !showReadArticles)
   const bookmarkedOnly = isBookmarks
   const likedOnly = isLikes
   const readOnly = isHistory
@@ -503,6 +506,16 @@ export const ArticleList = forwardRef<ArticleListHandle, object>(function Articl
     void mutate()
   }, [location.key, mutate])
 
+  // Apply a change of the "show only unread" setting to the list on screen right away
+  const prevUnreadOnlySetting = useRef(unreadOnlySetting)
+  useEffect(() => {
+    if (prevUnreadOnlySetting.current === unreadOnlySetting) return
+    prevUnreadOnlySetting.current = unreadOnlySetting
+    setHiddenIds(unreadOnlySetting === 'on' ? getReadIds() : new Set())
+    setShowReadArticles(false)
+    void mutate()
+  }, [unreadOnlySetting, mutate])
+
   return (
     <main ref={listRef} className="w-full" role={!isGridLayout ? 'listbox' : undefined}>
       {isTouchDevice && <PullToRefresh onRefresh={async () => {
@@ -584,8 +597,10 @@ export const ArticleList = forwardRef<ArticleListHandle, object>(function Articl
             e.preventDefault()
             setOverlayUrl(article.url)
           } : undefined
+          const markReadIfUnread = () => { if (effectiveArticle.seen_at == null) markRead(article.id) }
           const cardProps = {
             article: effectiveArticle,
+            onOpenOriginal: markReadIfUnread,
             layout,
             isFeatured: layout === 'magazine' && index === 0,
             onClick: handleOverlayOpen,
@@ -601,7 +616,7 @@ export const ArticleList = forwardRef<ArticleListHandle, object>(function Articl
             : undefined
           const swipeActions = layout === 'compact'
             ? {
-                onMarkRead: () => { if (effectiveArticle.seen_at == null) markRead(article.id) },
+                onMarkRead: markReadIfUnread,
                 onToggleBookmark: () => toggleFlag(effectiveArticle, 'bookmark'),
                 onToggleLike: () => toggleFlag(effectiveArticle, 'like'),
               }
@@ -640,6 +655,7 @@ export const ArticleList = forwardRef<ArticleListHandle, object>(function Articl
                     <ExternalLink size={16} strokeWidth={1.5} />
                     {t('article.openOriginal')}
                   </ContextMenuItem>
+                  <UnreadOnlyMenuItems />
                   <ContextMenuSeparator />
                   <ContextMenuItem onSelect={() => markAboveRead(index)} disabled={index === 0}>
                     <CheckCheck size={16} strokeWidth={1.5} />

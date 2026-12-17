@@ -195,6 +195,8 @@ const dict = {
   'article.markBelowRead': { ja: 'ここより下を既読にする', en: 'Mark below as read', zh: '将此项以下标为已读'},
   'article.markAllReadMenu': { ja: 'すべて既読にする', en: 'Mark all as read', zh: '全部标为已读'},
   'toast.markedBelowRead': { ja: '${count}件を既読にしました', en: 'Marked ${count} as read', zh: '已将 ${count} 篇标为已读'},
+  'menu.showUnread': { ja: '未読を表示', en: 'Show unread only', zh: '显示未读'},
+  'menu.hideUnread': { ja: '未読を非表示', en: 'Turn off unread only', zh: '隐藏未读'},
   'article.markRead': { ja: '既読', en: 'Read', zh: '已读'},
   'toast.markedAboveRead': { ja: '${count} 件を既読にしました', en: 'Marked ${count} as read', zh: '已将 ${count} 篇标为已读'},
   'article.removeLike': { ja: 'いいねを解除', en: 'Unlike', zh: '取消点赞'},
@@ -377,9 +379,9 @@ const dict = {
   'settings.internalLinksOff': { ja: 'オフ', en: 'Off', zh: '关'},
   'settings.categoryUnreadOnly': { ja: 'カテゴリで未読のみ表示', en: 'Show Only Unread In Categories', zh: '分类中仅显示未读'},
   'settings.categoryUnreadOnlyDesc': {
-    ja: 'カテゴリビューで未読記事のみを表示します（Inboxと同様の動作）',
-    en: 'Show only unread articles in category views (same behavior as Inbox)',
-    zh: '在分类视图中仅显示未读文章（与收件箱行为相同）'
+    ja: 'Inboxとカテゴリで未読記事のみを表示し、サイドバーでは未読のないカテゴリを隠します',
+    en: 'Show only unread articles in Inbox and categories, and hide categories without unread articles from the sidebar',
+    zh: '在收件箱和分类中仅显示未读文章，并在侧边栏隐藏没有未读文章的分类'
   },
   'settings.categoryUnreadOnlyOn': { ja: 'オン', en: 'On', zh: '开'},
   'settings.categoryUnreadOnlyOff': { ja: 'オフ', en: 'Off', zh: '关'},

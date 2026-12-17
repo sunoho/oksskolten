@@ -1,6 +1,7 @@
 import { type ReactNode } from 'react'
 import { Pencil, CheckCheck, Trash2, FolderInput, RefreshCw, Search } from 'lucide-react'
 import { useI18n } from '../../lib/i18n'
+import { UnreadOnlyMenuItems } from './unread-only-menu-items'
 import {
   ContextMenu,
   ContextMenuTrigger,
@@ -86,6 +87,8 @@ export function FeedContextMenu({
           </ContextMenuItem>
         )}
 
+        <UnreadOnlyMenuItems />
+
         {!isClip && (
           <>
             <ContextMenuSeparator />
@@ -155,6 +158,7 @@ export function MultiSelectContextMenu({
           <RefreshCw size={16} strokeWidth={1.5} />
           {t('feeds.bulkFetch')}
         </ContextMenuItem>
+        <UnreadOnlyMenuItems />
         <ContextMenuSeparator />
         <ContextMenuItem onSelect={onDelete} className="text-error">
           <Trash2 size={16} strokeWidth={1.5} />
@@ -202,6 +206,7 @@ export function CategoryContextMenu({
             {t('category.fetchAll')}
           </ContextMenuItem>
         )}
+        <UnreadOnlyMenuItems />
         <ContextMenuSeparator />
         <ContextMenuItem onSelect={onDelete} className="text-error">
           <Trash2 size={16} strokeWidth={1.5} />

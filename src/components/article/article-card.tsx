@@ -29,6 +29,8 @@ interface ArticleCardProps extends ArticleDisplayConfig {
   onClick?: (e: React.MouseEvent<HTMLAnchorElement>) => void
   /** When set (desktop only), bookmark / like buttons are shown to the right of the date */
   actions?: ArticleCardActions
+  /** Called when the original article is opened with Ctrl/Cmd+click */
+  onOpenOriginal?: () => void
 }
 
 /** Small favicon placed in front of an article title */
@@ -164,7 +166,12 @@ function LargeThumbnail({ src, articleUrl }: { src: string | null; articleUrl: s
   )
 }
 
-function useCardBase(article: ArticleListItem, dateMode: 'relative' | 'absolute', onClick?: (e: React.MouseEvent<HTMLAnchorElement>) => void) {
+function useCardBase(
+  article: ArticleListItem,
+  dateMode: 'relative' | 'absolute',
+  onClick?: (e: React.MouseEvent<HTMLAnchorElement>) => void,
+  onOpenOriginal?: () => void,
+) {
   const navigate = useNavigate()
   const { t, locale } = useI18n()
   const isUnread = article.seen_at == null && !isReadInSession(article.id)
@@ -179,6 +186,7 @@ function useCardBase(article: ArticleListItem, dateMode: 'relative' | 'absolute'
     if (e.ctrlKey || e.metaKey) {
       e.preventDefault()
       openInBackgroundTab(article.url)
+      onOpenOriginal?.()
       return
     }
     if (onClick) { onClick(e); return }
@@ -191,8 +199,8 @@ function useCardBase(article: ArticleListItem, dateMode: 'relative' | 'absolute'
 }
 
 /** List layout — classic single-column (current default) */
-function ListCard({ article, dateMode, indicatorStyle, showUnreadIndicator, showThumbnails, onClick, actions }: ArticleCardProps) {
-  const { isUnread, domain, dateText, href, handleClick, originalUrl } = useCardBase(article, dateMode, onClick)
+function ListCard({ article, dateMode, indicatorStyle, showUnreadIndicator, showThumbnails, onClick, onOpenOriginal, actions }: ArticleCardProps) {
+  const { isUnread, domain, dateText, href, handleClick, originalUrl } = useCardBase(article, dateMode, onClick, onOpenOriginal)
   const showIndicator = isUnread && showUnreadIndicator
 
   return (
@@ -254,8 +262,8 @@ function ListCard({ article, dateMode, indicatorStyle, showUnreadIndicator, show
 }
 
 /** Card layout — image-forward grid card */
-function GridCard({ article, dateMode, showThumbnails, onClick }: ArticleCardProps) {
-  const { isUnread, domain, dateText, href, handleClick, originalUrl } = useCardBase(article, dateMode, onClick)
+function GridCard({ article, dateMode, showThumbnails, onClick, onOpenOriginal }: ArticleCardProps) {
+  const { isUnread, domain, dateText, href, handleClick, originalUrl } = useCardBase(article, dateMode, onClick, onOpenOriginal)
 
   return (
     <a
@@ -301,8 +309,8 @@ function GridCard({ article, dateMode, showThumbnails, onClick }: ArticleCardPro
 }
 
 /** Magazine layout — hero card (large) */
-function HeroCard({ article, dateMode, showThumbnails, onClick }: ArticleCardProps) {
-  const { isUnread, domain, dateText, href, handleClick, originalUrl } = useCardBase(article, dateMode, onClick)
+function HeroCard({ article, dateMode, showThumbnails, onClick, onOpenOriginal }: ArticleCardProps) {
+  const { isUnread, domain, dateText, href, handleClick, originalUrl } = useCardBase(article, dateMode, onClick, onOpenOriginal)
 
   return (
     <a
@@ -348,8 +356,8 @@ function HeroCard({ article, dateMode, showThumbnails, onClick }: ArticleCardPro
 }
 
 /** Magazine layout — small card (below hero) */
-function SmallCard({ article, dateMode, showThumbnails, onClick }: ArticleCardProps) {
-  const { isUnread, domain, dateText, href, handleClick, originalUrl } = useCardBase(article, dateMode, onClick)
+function SmallCard({ article, dateMode, showThumbnails, onClick, onOpenOriginal }: ArticleCardProps) {
+  const { isUnread, domain, dateText, href, handleClick, originalUrl } = useCardBase(article, dateMode, onClick, onOpenOriginal)
 
   return (
     <a
@@ -395,8 +403,8 @@ function SmallCard({ article, dateMode, showThumbnails, onClick }: ArticleCardPr
 }
 
 /** Compact layout — title and date only */
-function CompactCard({ article, dateMode, indicatorStyle, showUnreadIndicator, onClick, actions }: ArticleCardProps) {
-  const { isUnread, domain, dateText, href, handleClick, originalUrl } = useCardBase(article, dateMode, onClick)
+function CompactCard({ article, dateMode, indicatorStyle, showUnreadIndicator, onClick, onOpenOriginal, actions }: ArticleCardProps) {
+  const { isUnread, domain, dateText, href, handleClick, originalUrl } = useCardBase(article, dateMode, onClick, onOpenOriginal)
   const showIndicator = isUnread && showUnreadIndicator
 
   return (

@@ -21,6 +21,7 @@ interface SwipeableArticleCardProps extends ArticleDisplayConfig {
   onClick?: (e: React.MouseEvent<HTMLAnchorElement>) => void
   /** Compact layout only: right-to-left = mark as read, left-to-right = reveal actions */
   swipeActions?: SwipeActions
+  onOpenOriginal?: () => void
 }
 
 const SWIPE_THRESHOLD = 80
@@ -41,6 +42,7 @@ export function SwipeableArticleCard({
   showThumbnails,
   onClick: onClickProp,
   swipeActions,
+  onOpenOriginal,
 }: SwipeableArticleCardProps) {
   const navigate = useNavigate()
   const { t } = useI18n()
@@ -178,6 +180,7 @@ export function SwipeableArticleCard({
           showUnreadIndicator={showUnreadIndicator}
           showThumbnails={showThumbnails}
           onClick={handleClick}
+          onOpenOriginal={onOpenOriginal}
         />
       </motion.div>
     </div>
