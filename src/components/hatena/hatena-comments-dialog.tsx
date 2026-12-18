@@ -8,7 +8,7 @@ import { hatenaEntryUrl } from '../../lib/hatena'
 interface CommentsResponse {
   count: number
   entry_url: string | null
-  comments: Array<{ user: string; comment: string; tags: string[]; timestamp: string }>
+  comments: Array<{ user: string; comment: string; timestamp: string }>
 }
 
 function formatTime(ts: string): string {
@@ -65,9 +65,6 @@ export function HatenaCommentsDialog({ url, open, onOpenChange }: { url: string;
                     <span>{formatTime(c.timestamp)}</span>
                   </div>
                   <p className="text-sm text-text mt-1 whitespace-pre-wrap break-words">{c.comment}</p>
-                  {c.tags.length > 0 && (
-                    <p className="text-xs text-muted mt-1 break-words">{c.tags.map(tag => `#${tag}`).join(' ')}</p>
-                  )}
                 </li>
               ))}
             </ul>

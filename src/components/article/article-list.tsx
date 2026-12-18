@@ -17,6 +17,7 @@ import { UnreadOnlyMenuItems } from '../feed/unread-only-menu-items'
 import { SwipeableArticleCard } from './swipeable-article-card'
 import { ContextMenu, ContextMenuTrigger, ContextMenuContent, ContextMenuItem, ContextMenuSeparator } from '../ui/context-menu'
 import { CheckCheck, ExternalLink, ListChecks } from 'lucide-react'
+import { ConfirmDialog } from '../ui/confirm-dialog'
 import { articleUrlToPath } from '../../lib/url'
 import { ArticleOverlay } from './article-overlay'
 import { PullToRefresh } from '../layout/pull-to-refresh'
@@ -454,8 +455,15 @@ export const ArticleList = forwardRef<ArticleListHandle, object>(function Articl
   }, [overlayUrl, rawArticles])
 
   // Mark every article of the current view (Inbox / category / feed) as read
+  // The confirmation uses an in-app dialog: native confirm() is unreliable in mobile PWAs
+  const [markAllConfirmOpen, setMarkAllConfirmOpen] = useState(false)
+  const canMarkAllRead = isInbox || !!feedId || !!categoryId
   const markAllRead = useCallback(async () => {
-    if (!window.confirm(t('articles.markAllReadConfirm'))) return
+    setMarkAllConfirmOpen(true)
+  }, [])
+
+  const doMarkAllRead = useCallback(async () => {
+    setMarkAllConfirmOpen(false)
     try {
       if (feedId) {
         await apiPost(`/api/feeds/${feedId}/mark-all-seen`)
@@ -504,6 +512,8 @@ export const ArticleList = forwardRef<ArticleListHandle, object>(function Articl
     if (!isRecentSidebarNavigation()) return
     setHiddenIds(getReadIds())
     void mutate()
+    // Start from the top so the first article is not hidden under the header
+    window.scrollTo(0, 0)
   }, [location.key, mutate])
 
   // Apply a change of the "show only unread" setting to the list on screen right away
@@ -666,7 +676,7 @@ export const ArticleList = forwardRef<ArticleListHandle, object>(function Articl
                     <CheckCheck size={16} strokeWidth={1.5} />
                     {t('article.markBelowRead')}
                   </ContextMenuItem>
-                  {(isInbox || !!feedId || !!categoryId) && (
+                  {canMarkAllRead && (
                     <ContextMenuItem onSelect={() => { void markAllRead() }}>
                       <ListChecks size={16} strokeWidth={1.5} />
                       {t('article.markAllReadMenu')}
@@ -695,6 +705,30 @@ export const ArticleList = forwardRef<ArticleListHandle, object>(function Articl
             {t('articles.showOlder', { count: String(hiddenByFloor) })}
           </button>
         </div>
+      )}
+
+      {/* Mark-all-read button at the end of the list */}
+      {!hasMore && articles.length > 0 && canMarkAllRead && (
+        <div className="flex justify-center py-6">
+          <button
+            type="button"
+            onClick={() => { void markAllRead() }}
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-border text-sm text-muted hover:text-text hover:bg-hover transition-colors"
+          >
+            <CheckCheck size={16} strokeWidth={1.5} />
+            {t('articles.markAllRead')}
+          </button>
+        </div>
+      )}
+
+      {markAllConfirmOpen && (
+        <ConfirmDialog
+          title={t('articles.markAllRead')}
+          message={t('articles.markAllReadConfirm')}
+          confirmLabel={t('articles.markAllRead')}
+          onConfirm={() => { void doMarkAllRead() }}
+          onCancel={() => setMarkAllConfirmOpen(false)}
+        />
       )}
 
       {/* Scroll spacer: ensures the last article can scroll past the header for auto-mark-read */}

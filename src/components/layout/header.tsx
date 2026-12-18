@@ -42,26 +42,34 @@ export function Header({ mode, onMenuClick, onBack, feedName, detailTitle, isScr
               <path d="M3 5h14M3 10h14M3 15h14" />
             </svg>
           </IconButton>
-          <div className="flex-1 flex justify-center">
-            {feedName && (
-              <span className="text-[15px] font-semibold text-text">
-                {feedName}
-              </span>
-            )}
-          </div>
           {onMarkAllRead ? (
-            <IconButton
-              size="lg"
-              onClick={onMarkAllRead}
-              className="text-text hover:text-text"
-              aria-label={t('articles.markAllRead')}
-              title={t('articles.markAllRead')}
-            >
-              <CheckCheck size={20} strokeWidth={1.5} />
-            </IconButton>
+            // Mark-all-read button in the center; the title sits to its left
+            <div className="flex-1 min-w-0 relative flex items-center h-full">
+              {feedName && (
+                <span className="text-[15px] font-semibold text-text truncate max-w-[calc(50%-1.5rem)] pl-2">
+                  {feedName}
+                </span>
+              )}
+              <IconButton
+                size="lg"
+                onClick={onMarkAllRead}
+                className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 text-text hover:text-text"
+                aria-label={t('articles.markAllRead')}
+                title={t('articles.markAllRead')}
+              >
+                <CheckCheck size={20} strokeWidth={1.5} />
+              </IconButton>
+            </div>
           ) : (
-            <span className="w-8" />
+            <div className="flex-1 flex justify-center">
+              {feedName && (
+                <span className="text-[15px] font-semibold text-text">
+                  {feedName}
+                </span>
+              )}
+            </div>
           )}
+          <span className="w-8" />
         </>
       ) : (
         <>

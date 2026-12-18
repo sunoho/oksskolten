@@ -3,7 +3,8 @@ import { useState, useMemo, useRef, useEffect, useLayoutEffect, useCallback, laz
 import { AnimatePresence, motion } from 'framer-motion'
 import useSWR, { SWRConfig } from 'swr'
 import { useSettings, type Settings } from './hooks/use-settings'
-import { fetcher } from './lib/fetcher'
+import { fetcher, apiPatch } from './lib/fetcher'
+import { isRecentSidebarNavigation } from './lib/listNavigation'
 import { LocaleContext, APP_NAME, type Locale, useI18n } from './lib/i18n'
 import { MD_BREAKPOINT } from './lib/breakpoints'
 import { useIsTouchDevice } from './hooks/use-is-touch-device'
@@ -78,6 +79,13 @@ function AppLayout() {
       setLocale(profile.language)
     }
   }, [profile, setLocale, langFromUrl])
+
+  // The server builds AI summaries / translations in its stored language, which stays unset
+  // until the user presses a language button. Store the language in use so they match the UI.
+  useEffect(() => {
+    if (langFromUrl || !profile || profile.language) return
+    void apiPatch('/api/settings/profile', { language: locale }).catch(() => {})
+  }, [profile, locale, langFromUrl])
 
   const localeCtx = useMemo(() => ({ locale, setLocale }), [locale, setLocale])
 
@@ -260,7 +268,9 @@ function getPageType(pathname: string): 'detail' | 'list' {
 function ScrollRestore({ pathname, pageType }: { pathname: string; pageType: string }) {
   useLayoutEffect(() => {
     if (pageType === 'list') {
-      restoreScrollPosition(pathname)
+      // Picking a view in the sidebar starts at the top; otherwise restore the old position
+      if (isRecentSidebarNavigation()) window.scrollTo(0, 0)
+      else restoreScrollPosition(pathname)
     }
   }, [pathname, pageType])
   return null
