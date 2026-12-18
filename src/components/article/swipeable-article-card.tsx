@@ -19,7 +19,7 @@ interface SwipeableArticleCardProps extends ArticleDisplayConfig {
   layout?: LayoutName
   isFeatured?: boolean
   onClick?: (e: React.MouseEvent<HTMLAnchorElement>) => void
-  /** Compact layout only: right-to-left = mark as read, left-to-right = reveal actions */
+  /** List / compact layouts: right-to-left = mark as read, left-to-right = reveal actions */
   swipeActions?: SwipeActions
   onOpenOriginal?: () => void
 }
@@ -49,7 +49,7 @@ export function SwipeableArticleCard({
   const x = useMotionValue(0)
   const isDragging = useRef(false)
   const [revealed, setRevealed] = useState(false)
-  const compactMode = layout === 'compact' && !!swipeActions
+  const compactMode = (layout === 'compact' || layout === 'list') && !!swipeActions
 
   // Background indicator opacity based on drag distance
   const leftOpacity = useTransform(x, [-SWIPE_THRESHOLD, 0], [1, 0])

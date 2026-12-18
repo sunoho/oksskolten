@@ -615,7 +615,7 @@ export const ArticleList = forwardRef<ArticleListHandle, object>(function Articl
                 onToggleLike: () => toggleFlag(effectiveArticle, 'like'),
               }
             : undefined
-          const swipeActions = layout === 'compact'
+          const swipeActions = isRowLayout
             ? {
                 onMarkRead: markReadIfUnread,
                 onToggleBookmark: () => toggleFlag(effectiveArticle, 'bookmark'),
