@@ -13,7 +13,7 @@ const bookmarks = [
   { user: 'nocomment', comment: '', tags: [], timestamp: '2026/12/05 14:00' },
 ]
 
-function mockFetch(opts: { stars?: Record<string, unknown[]>; starsOk?: boolean }) {
+function mockFetch(opts: { stars?: Record<string, unknown[]>; colored?: Record<string, unknown[]>; starsOk?: boolean }) {
   const calls: string[] = []
   vi.stubGlobal('fetch', vi.fn(async (input: string) => {
     const url = String(input)
@@ -24,11 +24,11 @@ function mockFetch(opts: { stars?: Record<string, unknown[]>; starsOk?: boolean 
     if (url.startsWith('https://s.hatena.ne.jp/entries.json')) {
       if (opts.starsOk === false) return new Response('x', { status: 500 })
       const uris = new URL(url).searchParams.getAll('uri')
-      return Response.json({ entries: uris.map(uri => ({ uri, stars: opts.stars?.[uri] ?? [] })) })
+      return Response.json({ entries: uris.map(uri => ({ uri, stars: opts.stars?.[uri] ?? [], colored_stars: opts.colored?.[uri] })) })
     }
     if (url.startsWith('https://s.hatena.ne.jp/entry.json')) {
       const uri = new URL(url).searchParams.get('uri') as string
-      return Response.json({ entries: [{ uri, stars: opts.stars?.[uri] ?? [] }] })
+      return Response.json({ entries: [{ uri, stars: opts.stars?.[uri] ?? [], colored_stars: opts.colored?.[uri] }] })
     }
     throw new Error(`unexpected fetch ${url}`)
   }))
@@ -55,7 +55,7 @@ describe('GET /api/hatena/comments', () => {
   }
   const get = () => app.inject({ method: 'GET', url: '/api/hatena/comments?url=' + encodeURIComponent('https://example.com/a') })
 
-  it('sorts by yellow star count (stable), counts collapsed star items, drops muted users', async () => {
+  it('sorts by total star count (stable), counts collapsed star items and colored stars, drops muted users', async () => {
     connect()
     upsertSetting('hatena.ignore_users', JSON.stringify(['muted']))
     mockFetch({
@@ -65,12 +65,18 @@ describe('GET /api/hatena/comments', () => {
         [uri('muted', '20261203')]: [{ name: 'z' }],
         [uri('carol', '20261204')]: [{ name: 'x' }],
       },
+      colored: {
+        [uri('carol', '20261204')]: [
+          { color: 'purple', stars: [{ count: 50 }, { name: 'a' }] },
+          { color: 'green', stars: [{ name: 'b' }] },
+        ],
+      },
     })
     const res = await get()
     expect(res.statusCode).toBe(200)
     const { comments } = res.json()
-    expect(comments.map((c: { user: string }) => c.user)).toEqual(['bob', 'alice', 'carol'])
-    expect(comments.map((c: { stars: number }) => c.stars)).toEqual([13, 1, 1])
+    expect(comments.map((c: { user: string }) => c.user)).toEqual(['carol', 'bob', 'alice'])
+    expect(comments.map((c: { stars: number }) => c.stars)).toEqual([53, 13, 1])
     expect(comments[0]).not.toHaveProperty('tags')
   })
 

@@ -67,13 +67,22 @@ function accessCreds() {
   return c && token && tokenSecret ? { ...c, token, tokenSecret } : null
 }
 
-/** Number of normal (yellow) stars in a Hatena Star entry; collapsed items carry a `count`. */
-function countYellowStars(entry: { stars?: unknown }): number {
-  if (!Array.isArray(entry.stars)) return 0
+/** Stars in one list; collapsed items carry a `count` instead of a name. */
+function countStarList(list: unknown): number {
+  if (!Array.isArray(list)) return 0
   let n = 0
-  for (const s of entry.stars) {
+  for (const s of list) {
     const c = s && typeof s === 'object' ? (s as { count?: unknown }).count : undefined
     n += typeof c === 'number' && c > 0 ? c : 1
+  }
+  return n
+}
+
+/** Total stars of a Hatena Star entry: yellow plus every colored star (green / red / blue / purple). */
+function countAllStars(entry: { stars?: unknown; colored_stars?: unknown }): number {
+  let n = countStarList(entry.stars)
+  if (Array.isArray(entry.colored_stars)) {
+    for (const group of entry.colored_stars) n += countStarList((group as { stars?: unknown } | null)?.stars)
   }
   return n
 }
@@ -97,7 +106,7 @@ function mutedUsers(): Set<string> {
   return new Set(list ?? [])
 }
 
-/** Yellow star count per bookmark permalink. Missing / failed lookups count as 0. */
+/** Total star count (all colors) per bookmark permalink. Missing / failed lookups count as 0. */
 async function fetchStarCounts(uris: string[]): Promise<Map<string, number>> {
   const result = new Map<string, number>()
   const now = Date.now()
@@ -112,7 +121,7 @@ async function fetchStarCounts(uris: string[]): Promise<Map<string, number>> {
     starCache.set(uri, { stars: n, expires: now + STAR_TTL })
   }
   const readEntries = (data: unknown) => {
-    const entries = (data as { entries?: Array<{ uri?: string; stars?: unknown }> } | null)?.entries
+    const entries = (data as { entries?: Array<{ uri?: string; stars?: unknown; colored_stars?: unknown }> } | null)?.entries
     return Array.isArray(entries) ? entries : null
   }
   for (let i = 0; i < missing.length; i += STAR_BATCH) {
@@ -123,7 +132,7 @@ async function fetchStarCounts(uris: string[]): Promise<Map<string, number>> {
       const res = await fetch(`${STAR_ENTRIES_API}?${qs}`, { signal: AbortSignal.timeout(10_000) })
       const entries = res.ok ? readEntries(await res.json().catch(() => null)) : null
       if (entries) {
-        for (const e of entries) if (e.uri) store(e.uri, countYellowStars(e))
+        for (const e of entries) if (e.uri) store(e.uri, countAllStars(e))
         ok = true
       }
     } catch { /* fall back below */ }
@@ -134,7 +143,7 @@ async function fetchStarCounts(uris: string[]): Promise<Map<string, number>> {
         try {
           const res = await fetch(`${STAR_ENTRY_API}?uri=${encodeURIComponent(uri)}`, { signal: AbortSignal.timeout(10_000) })
           const entries = res.ok ? readEntries(await res.json().catch(() => null)) : null
-          store(uri, entries?.[0] ? countYellowStars(entries[0]) : 0)
+          store(uri, entries?.[0] ? countAllStars(entries[0]) : 0)
         } catch { /* leave as 0 */ }
       }))
     }
