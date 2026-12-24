@@ -51,6 +51,11 @@ export function useSwipeDrawer(
         touchStart.current = null
         return
       }
+      // Article page: a right swipe goes back to the list instead (see useSwipeBack)
+      if (document.querySelector('[data-swipe-back]')) {
+        touchStart.current = null
+        return
+      }
       const touch = e.touches[0]
       touchStart.current = { x: touch.clientX, y: touch.clientY }
     }

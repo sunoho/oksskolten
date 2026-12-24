@@ -52,7 +52,7 @@ export function useKeyboardNavigation(options: UseKeyboardNavigationOptions) {
       if (isInput) return
 
       // Check for open dialogs/modals (skip article overlay which allows j/k)
-      const openDialog = document.querySelector('[role="dialog"][data-state="open"]:not([data-keyboard-nav-passthrough])')
+      const openDialog = document.querySelector('[role="dialog"][data-state="open"]:not([data-keyboard-nav-passthrough]), [role="alertdialog"][data-state="open"]')
       if (openDialog) return
 
       const { key } = e

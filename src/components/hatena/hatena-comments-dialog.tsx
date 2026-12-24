@@ -8,7 +8,12 @@ import { hatenaEntryUrl } from '../../lib/hatena'
 interface CommentsResponse {
   count: number
   entry_url: string | null
-  comments: Array<{ user: string; comment: string; timestamp: string }>
+  comments: Array<{ user: string; comment: string; timestamp: string; stars: number }>
+}
+
+/** ★★★ for up to 10 stars, ★12★ beyond that */
+function formatStars(n: number): string {
+  return n > 10 ? `★${n}★` : '★'.repeat(n)
 }
 
 function formatTime(ts: string): string {
@@ -52,7 +57,15 @@ export function HatenaCommentsDialog({ url, open, onOpenChange }: { url: string;
           {data && data.comments.length > 0 && (
             <ul className="divide-y divide-border">
               {data.comments.map((c, i) => (
-                <li key={`${c.user}-${i}`} className="py-3">
+                <li key={`${c.user}-${i}`} className="py-3 flex gap-3">
+                  <img
+                    src={`https://cdn.profile-image.st-hatena.com/users/${encodeURIComponent(c.user)}/profile.png`}
+                    alt=""
+                    loading="lazy"
+                    referrerPolicy="no-referrer"
+                    className="w-9 h-9 rounded-full shrink-0 bg-hover object-cover"
+                  />
+                  <div className="min-w-0 flex-1">
                   <div className="flex items-baseline gap-2 text-xs text-muted">
                     <a
                       href={`https://b.hatena.ne.jp/${encodeURIComponent(c.user)}/`}
@@ -65,6 +78,10 @@ export function HatenaCommentsDialog({ url, open, onOpenChange }: { url: string;
                     <span>{formatTime(c.timestamp)}</span>
                   </div>
                   <p className="text-sm text-text mt-1 whitespace-pre-wrap break-words">{c.comment}</p>
+                  {c.stars > 0 && (
+                    <p className="text-sm mt-1 break-all" style={{ color: '#ffb948' }} aria-label={`${c.stars} stars`}>{formatStars(c.stars)}</p>
+                  )}
+                  </div>
                 </li>
               ))}
             </ul>

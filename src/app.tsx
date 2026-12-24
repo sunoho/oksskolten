@@ -4,6 +4,7 @@ import { AnimatePresence, motion } from 'framer-motion'
 import useSWR, { SWRConfig } from 'swr'
 import { useSettings, type Settings } from './hooks/use-settings'
 import { fetcher, apiPatch } from './lib/fetcher'
+import { useSwipeBack } from './hooks/use-swipe-back'
 import { isRecentSidebarNavigation } from './lib/listNavigation'
 import { LocaleContext, APP_NAME, type Locale, useI18n } from './lib/i18n'
 import { MD_BREAKPOINT } from './lib/breakpoints'
@@ -105,7 +106,7 @@ function AppLayout() {
           <Toaster
             theme="system"
             duration={5000}
-            position="top-right"
+            position="bottom-center"
             richColors
             offset={{
               top: 'calc(var(--safe-area-inset-top) + 24px)',
@@ -229,6 +230,8 @@ function ArticleDetailPage() {
   const { '*': splat } = useParams()
   const { lastListUrl } = useKeyboardNavigationContext()
   const navigate = useNavigate()
+  const goBack = useCallback(() => { void navigate(lastListUrl || '/inbox') }, [navigate, lastListUrl])
+  useSwipeBack(goBack)
 
   if (!splat) return null
 
@@ -246,7 +249,9 @@ function ArticleDetailPage() {
 
   return (
     <>
-      <Header mode="detail" onBack={() => navigate(lastListUrl || '/inbox')} />
+      <Header mode="detail" onBack={goBack} />
+      {/* Marker: the sidebar drawer swipe stays off here, a right swipe goes back instead */}
+      <div data-swipe-back hidden />
       <ArticleDetail articleUrl={articleUrl} enableZapNavigation />
     </>
   )
