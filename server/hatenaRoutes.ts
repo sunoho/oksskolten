@@ -105,7 +105,9 @@ export function extractIgnoreUsers(body: unknown): string[] {
 }
 
 /** Users muted by the connected Hatena account (empty when not connected or on any error). */
-async function fetchMutedUsers(): Promise<Set<string>> {
+type Log = { warn: (obj: object, msg: string) => void }
+
+async function fetchMutedUsers(log?: Log): Promise<Set<string>> {
   const creds = accessCreds()
   if (!creds) return new Set()
   const key = creds.token
@@ -117,11 +119,22 @@ async function fetchMutedUsers(): Promise<Set<string>> {
       headers: { Authorization: buildOAuth1Header('GET', IGNORE_USERS_URL, params, creds), Accept: 'application/json' },
       signal: AbortSignal.timeout(10_000),
     })
-    if (!res.ok) return new Set()
-    const users = new Set(extractIgnoreUsers(await res.json().catch(() => null)))
+    const text = await res.text()
+    if (!res.ok) {
+      log?.warn({ status: res.status, head: text.slice(0, 120) }, 'hatena: ignore_users request failed; mute list not applied')
+      return new Set()
+    }
+    let body: unknown = null
+    try { body = JSON.parse(text) } catch { /* not JSON */ }
+    const users = new Set(extractIgnoreUsers(body))
+    if (users.size === 0) {
+      // Either nobody is muted or the response has an unexpected shape: leave a trace to tell them apart
+      log?.warn({ status: res.status, head: text.slice(0, 120) }, 'hatena: ignore_users returned no users')
+    }
     ignoreCache = { key, users, expires: now + IGNORE_TTL }
     return users
-  } catch {
+  } catch (err) {
+    log?.warn({ err: err instanceof Error ? err.message : String(err) }, 'hatena: ignore_users request error; mute list not applied')
     return new Set()
   }
 }
@@ -395,9 +408,14 @@ export async function hatenaRoutes(app: FastifyInstance): Promise<void> {
         bookmarks?: Array<{ user: string; comment?: string; tags?: string[]; timestamp?: string }>
       }
       if (!data) return reply.send({ count: 0, entry_url: null, comments: [] })
-      const muted = await fetchMutedUsers()
-      const visible = (data.bookmarks ?? [])
-        .filter(b => b.comment && b.comment.trim() && !muted.has(b.user))
+      const muted = await fetchMutedUsers(request.log)
+      const withComment = (data.bookmarks ?? []).filter(b => b.comment && b.comment.trim())
+      let visible = withComment.filter(b => !muted.has(b.user))
+      // Muting every commenter is far more likely a bad mute list than reality: show them all instead
+      if (withComment.length > 0 && visible.length === 0) {
+        request.log.warn({ muted: muted.size, comments: withComment.length }, 'hatena: mute list matched every commenter; ignoring it')
+        visible = withComment
+      }
       // Star target of a bookmark: its permalink on the bookmark page
       const eid = data.eid != null ? String(data.eid) : ''
       const permalink = (b: { user: string; timestamp?: string }) => {

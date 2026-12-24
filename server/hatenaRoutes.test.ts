@@ -91,6 +91,13 @@ describe('GET /api/hatena/comments', () => {
     expect(res.json().comments[0]).toMatchObject({ user: 'carol', stars: 2 })
   })
 
+  it('ignores a mute list that would hide every commenter', async () => {
+    connect()
+    mockFetch({ ignore: ['alice', 'bob', 'muted', 'carol'] })
+    const res = await get()
+    expect(res.json().comments.map((c: { user: string }) => c.user)).toEqual(['alice', 'bob', 'muted', 'carol'])
+  })
+
   it('still answers when the mute list request fails', async () => {
     connect()
     mockFetch({})
