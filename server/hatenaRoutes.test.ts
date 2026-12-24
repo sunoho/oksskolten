@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import Fastify from 'fastify'
 import { setupTestDb } from './__tests__/helpers/testDb.js'
 import { upsertSetting } from './db.js'
-import { hatenaRoutes, parseIgnoreUsers, resetHatenaCaches } from './hatenaRoutes.js'
+import { hatenaRoutes, parseIgnoreUsers, resetHatenaCaches, countStarsByColor } from './hatenaRoutes.js'
 
 const COMMENTS_URL = 'https://b.hatena.ne.jp/entry/jsonlite/'
 const bookmarks = [
@@ -21,14 +21,10 @@ function mockFetch(opts: { stars?: Record<string, unknown[]>; colored?: Record<s
     if (url.startsWith(COMMENTS_URL)) {
       return Response.json({ count: 5, entry_url: 'https://b.hatena.ne.jp/entry/1', eid: '999', bookmarks })
     }
-    if (url.startsWith('https://s.hatena.ne.jp/entries.json')) {
+    if (url.startsWith('https://s.hatena.com/entry.json')) {
       if (opts.starsOk === false) return new Response('x', { status: 500 })
-      const uris = new URL(url).searchParams.getAll('uri')
-      return Response.json({ entries: uris.map(uri => ({ uri, stars: opts.stars?.[uri] ?? [], colored_stars: opts.colored?.[uri] })) })
-    }
-    if (url.startsWith('https://s.hatena.ne.jp/entry.json')) {
       const uri = new URL(url).searchParams.get('uri') as string
-      return Response.json({ entries: [{ uri, stars: opts.stars?.[uri] ?? [], colored_stars: opts.colored?.[uri] }] })
+      return Response.json({ can_comment: 0, entries: [{ can_comment: 0, stars: opts.stars?.[uri] ?? [], colored_stars: opts.colored?.[uri], uri }] })
     }
     throw new Error(`unexpected fetch ${url}`)
   }))
@@ -55,29 +51,38 @@ describe('GET /api/hatena/comments', () => {
   }
   const get = () => app.inject({ method: 'GET', url: '/api/hatena/comments?url=' + encodeURIComponent('https://example.com/a') })
 
-  it('sorts by total star count (stable), counts collapsed star items and colored stars, drops muted users', async () => {
+  const many = (n: number) => Array.from({ length: n }, (_, i) => ({ name: `u${i}`, quote: '' }))
+
+  it('sorts by total star count (stable), keeps the per-color counts, drops muted users', async () => {
     connect()
     upsertSetting('hatena.ignore_users', JSON.stringify(['muted']))
     mockFetch({
       stars: {
-        [uri('alice', '20261201')]: [{ name: 'x' }],
-        [uri('bob', '20261202')]: [{ count: 12 }, { name: 'y' }],
-        [uri('muted', '20261203')]: [{ name: 'z' }],
-        [uri('carol', '20261204')]: [{ name: 'x' }],
+        [uri('alice', '20261201')]: many(1),
+        [uri('bob', '20261202')]: many(57),
+        [uri('muted', '20261203')]: many(9),
+        [uri('carol', '20261204')]: many(1),
       },
       colored: {
         [uri('carol', '20261204')]: [
-          { color: 'purple', stars: [{ count: 50 }, { name: 'a' }] },
-          { color: 'green', stars: [{ name: 'b' }] },
+          { color: 'green', stars: many(1) },
+          { color: 'blue', stars: many(21) },
         ],
       },
     })
     const res = await get()
     expect(res.statusCode).toBe(200)
     const { comments } = res.json()
-    expect(comments.map((c: { user: string }) => c.user)).toEqual(['carol', 'bob', 'alice'])
-    expect(comments.map((c: { stars: number }) => c.stars)).toEqual([53, 13, 1])
+    expect(comments.map((c: { user: string }) => c.user)).toEqual(['bob', 'carol', 'alice'])
+    expect(comments[0].stars).toEqual({ yellow: 57, green: 0, red: 0, blue: 0, purple: 0 })
+    expect(comments[1].stars).toEqual({ yellow: 1, green: 1, red: 0, blue: 21, purple: 0 })
     expect(comments[0]).not.toHaveProperty('tags')
+  })
+
+  it('keeps the original order for equal totals', async () => {
+    mockFetch({ stars: { [uri('alice', '20261201')]: many(2), [uri('carol', '20261204')]: many(2) } })
+    const res = await get()
+    expect(res.json().comments.map((c: { user: string }) => c.user)).toEqual(['alice', 'carol', 'bob', 'muted'])
   })
 
   it('applies the mute list without a Hatena connection', async () => {
@@ -93,10 +98,12 @@ describe('GET /api/hatena/comments', () => {
     expect(res.json().comments.map((c: { user: string }) => c.user)).toEqual(['alice', 'bob', 'muted', 'carol'])
   })
 
-  it('falls back to entry.json when the bulk endpoint fails', async () => {
-    mockFetch({ starsOk: false, stars: { [uri('carol', '20261204')]: [{ name: 'a' }, { name: 'b' }] } })
+  it('shows comments without stars when the star API fails', async () => {
+    mockFetch({ starsOk: false })
     const res = await get()
-    expect(res.json().comments[0]).toMatchObject({ user: 'carol', stars: 2 })
+    expect(res.statusCode).toBe(200)
+    expect(res.json().comments).toHaveLength(4)
+    expect(res.json().comments[0].stars).toEqual({ yellow: 0, green: 0, red: 0, blue: 0, purple: 0 })
   })
 })
 
@@ -127,6 +134,16 @@ describe('/api/hatena/ignore-users', () => {
     expect((await put('{"users":[1,2]}')).statusCode).toBe(400)
     expect((await put('{"foo":[]}')).statusCode).toBe(400)
     expect((await app.inject({ method: 'GET', url: '/api/hatena/ignore-users' })).json().count).toBe(1)
+  })
+})
+
+describe('countStarsByColor', () => {
+  it('counts every color and numeric count items', () => {
+    expect(countStarsByColor({
+      stars: [{ name: 'a' }, { name: 'a' }, { count: 10 }],
+      colored_stars: [{ color: 'purple', stars: [{ name: 'b' }] }, { color: 'unknown', stars: [{ name: 'c' }] }],
+    })).toEqual({ yellow: 12, green: 0, red: 0, blue: 0, purple: 1 })
+    expect(countStarsByColor({})).toEqual({ yellow: 0, green: 0, red: 0, blue: 0, purple: 0 })
   })
 })
 

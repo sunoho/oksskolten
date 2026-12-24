@@ -16,9 +16,8 @@ const COUNT_API = 'https://bookmark.hatenaapis.com/count/entries'
 const COUNT_TTL = 10 * 60_000
 const COUNT_BATCH = 50
 const PENDING_TTL = 600_000
-const STAR_ENTRIES_API = 'https://s.hatena.ne.jp/entries.json'
-const STAR_ENTRY_API = 'https://s.hatena.ne.jp/entry.json'
-const STAR_BATCH = 25
+const STAR_ENTRY_API = 'https://s.hatena.com/entry.json'
+const STAR_CONCURRENCY = 8
 const STAR_TTL = 5 * 60_000
 
 const KEY = {
@@ -32,7 +31,7 @@ const KEY = {
 } as const
 
 const countCache = new Map<string, { count: number; expires: number }>()
-const starCache = new Map<string, { stars: number; expires: number }>()
+const starCache = new Map<string, { stars: StarCounts; expires: number }>()
 /** Test helper */
 export function resetHatenaCaches() { starCache.clear() }
 
@@ -67,7 +66,12 @@ function accessCreds() {
   return c && token && tokenSecret ? { ...c, token, tokenSecret } : null
 }
 
-/** Stars in one list; collapsed items carry a `count` instead of a name. */
+export const STAR_COLORS = ['green', 'red', 'blue', 'purple'] as const
+export type StarCounts = { yellow: number; green: number; red: number; blue: number; purple: number }
+const noStars = (): StarCounts => ({ yellow: 0, green: 0, red: 0, blue: 0, purple: 0 })
+export const totalStars = (c: StarCounts) => c.yellow + c.green + c.red + c.blue + c.purple
+
+/** Stars in one list; an item carrying a numeric `count` stands for that many stars. */
 function countStarList(list: unknown): number {
   if (!Array.isArray(list)) return 0
   let n = 0
@@ -78,13 +82,18 @@ function countStarList(list: unknown): number {
   return n
 }
 
-/** Total stars of a Hatena Star entry: yellow plus every colored star (green / red / blue / purple). */
-function countAllStars(entry: { stars?: unknown; colored_stars?: unknown }): number {
-  let n = countStarList(entry.stars)
+/** Stars of a Hatena Star entry, per color: `stars` is yellow, `colored_stars` holds the other colors. */
+export function countStarsByColor(entry: { stars?: unknown; colored_stars?: unknown }): StarCounts {
+  const counts = noStars()
+  counts.yellow = countStarList(entry.stars)
   if (Array.isArray(entry.colored_stars)) {
-    for (const group of entry.colored_stars) n += countStarList((group as { stars?: unknown } | null)?.stars)
+    for (const group of entry.colored_stars) {
+      const g = group as { color?: unknown; stars?: unknown } | null
+      const color = STAR_COLORS.find(c => c === g?.color)
+      if (color) counts[color] += countStarList(g?.stars)
+    }
   }
-  return n
+  return counts
 }
 
 /**
@@ -106,9 +115,9 @@ function mutedUsers(): Set<string> {
   return new Set(list ?? [])
 }
 
-/** Total star count (all colors) per bookmark permalink. Missing / failed lookups count as 0. */
-async function fetchStarCounts(uris: string[]): Promise<Map<string, number>> {
-  const result = new Map<string, number>()
+/** Star counts per bookmark permalink. Missing / failed lookups count as no stars. */
+async function fetchStarCounts(uris: string[]): Promise<Map<string, StarCounts>> {
+  const result = new Map<string, StarCounts>()
   const now = Date.now()
   const missing: string[] = []
   for (const u of uris) {
@@ -116,37 +125,20 @@ async function fetchStarCounts(uris: string[]): Promise<Map<string, number>> {
     if (hit && hit.expires > now) result.set(u, hit.stars)
     else missing.push(u)
   }
-  const store = (uri: string, n: number) => {
-    result.set(uri, n)
-    starCache.set(uri, { stars: n, expires: now + STAR_TTL })
-  }
-  const readEntries = (data: unknown) => {
-    const entries = (data as { entries?: Array<{ uri?: string; stars?: unknown; colored_stars?: unknown }> } | null)?.entries
-    return Array.isArray(entries) ? entries : null
-  }
-  for (let i = 0; i < missing.length; i += STAR_BATCH) {
-    const chunk = missing.slice(i, i + STAR_BATCH)
-    let ok = false
-    try {
-      const qs = chunk.map(u => `uri=${encodeURIComponent(u)}`).join('&')
-      const res = await fetch(`${STAR_ENTRIES_API}?${qs}`, { signal: AbortSignal.timeout(10_000) })
-      const entries = res.ok ? readEntries(await res.json().catch(() => null)) : null
-      if (entries) {
-        for (const e of entries) if (e.uri) store(e.uri, countAllStars(e))
-        ok = true
-      }
-    } catch { /* fall back below */ }
-    if (ok) continue
-    // Fallback: single-entry endpoint, a few at a time
-    for (let j = 0; j < chunk.length; j += 5) {
-      await Promise.all(chunk.slice(j, j + 5).map(async uri => {
-        try {
-          const res = await fetch(`${STAR_ENTRY_API}?uri=${encodeURIComponent(uri)}`, { signal: AbortSignal.timeout(10_000) })
-          const entries = res.ok ? readEntries(await res.json().catch(() => null)) : null
-          store(uri, entries?.[0] ? countAllStars(entries[0]) : 0)
-        } catch { /* leave as 0 */ }
-      }))
-    }
+  // One request per bookmark: the single-entry endpoint returns the complete star lists
+  // (the bulk endpoint does not), a few at a time.
+  for (let i = 0; i < missing.length; i += STAR_CONCURRENCY) {
+    await Promise.all(missing.slice(i, i + STAR_CONCURRENCY).map(async uri => {
+      try {
+        const res = await fetch(`${STAR_ENTRY_API}?uri=${encodeURIComponent(uri)}`, { signal: AbortSignal.timeout(10_000) })
+        if (!res.ok) return
+        const data = await res.json().catch(() => null) as { entries?: Array<{ stars?: unknown; colored_stars?: unknown }> } | null
+        const entry = Array.isArray(data?.entries) ? data.entries[0] : undefined
+        const counts = entry ? countStarsByColor(entry) : noStars()
+        result.set(uri, counts)
+        starCache.set(uri, { stars: counts, expires: now + STAR_TTL })
+      } catch { /* leave as no stars */ }
+    }))
   }
   if (starCache.size > 20000) starCache.clear()
   return result
@@ -405,14 +397,14 @@ export async function hatenaRoutes(app: FastifyInstance): Promise<void> {
         return eid && /^\d{8}$/.test(day) ? `https://b.hatena.ne.jp/${b.user}/${day}#bookmark-${eid}` : null
       }
       const uris = visible.map(permalink).filter((u): u is string => !!u)
-      const starMap = uris.length > 0 ? await fetchStarCounts(uris).catch(() => new Map<string, number>()) : new Map<string, number>()
+      const starMap = uris.length > 0 ? await fetchStarCounts(uris).catch(() => new Map<string, StarCounts>()) : new Map<string, StarCounts>()
       const comments = visible
         .map(b => {
           const uri = permalink(b)
-          return { user: b.user, comment: b.comment as string, timestamp: b.timestamp ?? '', stars: uri ? (starMap.get(uri) ?? 0) : 0 }
+          return { user: b.user, comment: b.comment as string, timestamp: b.timestamp ?? '', stars: (uri && starMap.get(uri)) || noStars() }
         })
         // Most starred first; Array.sort is stable so equal counts keep their original order
-        .sort((a, b) => b.stars - a.stars)
+        .sort((a, b) => totalStars(b.stars) - totalStars(a.stars))
       reply.send({ count: data.count ?? comments.length, entry_url: data.entry_url ?? null, comments })
     } catch (err) {
       reply.status(502).send({ error: err instanceof Error ? err.message : 'Hatena unreachable' })

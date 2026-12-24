@@ -8,8 +8,19 @@ import { hatenaEntryUrl } from '../../lib/hatena'
 interface CommentsResponse {
   count: number
   entry_url: string | null
-  comments: Array<{ user: string; comment: string; timestamp: string; stars: number }>
+  comments: Array<{ user: string; comment: string; timestamp: string; stars: StarCounts }>
 }
+
+type StarCounts = { yellow: number; green: number; red: number; blue: number; purple: number }
+
+// Display order and colors of the stars
+const STAR_STYLES: Array<{ key: keyof StarCounts; color: string }> = [
+  { key: 'green', color: '#00d300' },
+  { key: 'red', color: '#ff003e' },
+  { key: 'blue', color: '#00a1de' },
+  { key: 'purple', color: '#b400c0' },
+  { key: 'yellow', color: '#ffb948' },
+]
 
 /** ★★★ for up to 10 stars, ★12★ beyond that */
 function formatStars(n: number): string {
@@ -78,8 +89,12 @@ export function HatenaCommentsDialog({ url, open, onOpenChange }: { url: string;
                     <span>{formatTime(c.timestamp)}</span>
                   </div>
                   <p className="text-sm text-text mt-1 whitespace-pre-wrap break-words">{c.comment}</p>
-                  {c.stars > 0 && (
-                    <p className="text-sm mt-1 break-all" style={{ color: '#ffb948' }} aria-label={`${c.stars} stars`}>{formatStars(c.stars)}</p>
+                  {STAR_STYLES.some(s => c.stars[s.key] > 0) && (
+                    <p className="text-sm mt-1 break-all">
+                      {STAR_STYLES.filter(s => c.stars[s.key] > 0).map(s => (
+                        <span key={s.key} style={{ color: s.color }} aria-label={`${s.key} ${c.stars[s.key]}`}>{formatStars(c.stars[s.key])}</span>
+                      ))}
+                    </p>
                   )}
                   </div>
                 </li>

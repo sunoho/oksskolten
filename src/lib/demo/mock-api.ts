@@ -129,9 +129,9 @@ export async function demoFetcher(url: string): Promise<unknown> {
       count: demoHatenaCount(u),
       entry_url: null,
       comments: [
-        { user: 'alice', comment: 'とても参考になりました。あとで読み返します。', timestamp: '2026/03/04 10:12', stars: 3 },
-        { user: 'bob', comment: 'Interesting numbers, worth a look.', timestamp: '2026/03/04 12:40', stars: 14 },
-        { user: 'carol', comment: 'Bookmarked for later.', timestamp: '2026/03/05 09:00', stars: 0 },
+        { user: 'alice', comment: 'とても参考になりました。あとで読み返します。', timestamp: '2026/03/04 10:12', stars: { yellow: 3, green: 0, red: 0, blue: 0, purple: 0 } },
+        { user: 'bob', comment: 'Interesting numbers, worth a look.', timestamp: '2026/03/04 12:40', stars: { yellow: 100, green: 3, red: 0, blue: 21, purple: 0 } },
+        { user: 'carol', comment: 'Bookmarked for later.', timestamp: '2026/03/05 09:00', stars: { yellow: 0, green: 0, red: 0, blue: 0, purple: 0 } },
       ],
     }
   }
