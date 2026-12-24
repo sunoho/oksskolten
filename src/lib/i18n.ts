@@ -389,6 +389,14 @@ const dict = {
     en: 'Show only unread articles in category views, and hide categories without unread articles from the sidebar',
     zh: '在分类视图中仅显示未读文章，并在侧边栏隐藏没有未读文章的分类'
   },
+  'settings.confirmMarkAllRead': { ja: '全件既読の確認ポップアップ', en: 'Confirm Before Marking All Read', zh: '全部已读前确认'},
+  'settings.confirmMarkAllReadDesc': {
+    ja: '全件既読ボタンを押したときに確認ポップアップを表示します',
+    en: 'Show a confirmation dialog when the mark-all-read button is pressed',
+    zh: '点击全部已读按钮时显示确认弹窗'
+  },
+  'settings.confirmMarkAllReadOn': { ja: '有効', en: 'Enabled', zh: '启用'},
+  'settings.confirmMarkAllReadOff': { ja: '無効', en: 'Disabled', zh: '禁用'},
   'settings.categoryUnreadOnlyOn': { ja: 'オン', en: 'On', zh: '开'},
   'settings.categoryUnreadOnlyOff': { ja: 'オフ', en: 'Off', zh: '关'},
 

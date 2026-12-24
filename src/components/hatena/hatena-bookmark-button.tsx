@@ -9,7 +9,7 @@ import { fetcher, apiPost, apiDelete } from '../../lib/fetcher'
 import { bumpHatenaCount, useHatenaStatus } from '../../lib/hatena'
 
 /** One-click Hatena Bookmark via the API (adds, or removes if already bookmarked) */
-export function HatenaBookmarkButton({ url }: { url: string }) {
+export function HatenaBookmarkButton({ url, onAdded }: { url: string; onAdded?: () => void }) {
   const { t } = useI18n()
   const navigate = useNavigate()
   const { data: status } = useHatenaStatus()
@@ -37,6 +37,7 @@ export function HatenaBookmarkButton({ url }: { url: string }) {
         await apiPost('/api/hatena/bookmark', { url })
         await mutate({ bookmarked: true }, { revalidate: false })
         bumpHatenaCount(url, 1)
+        onAdded?.()
         toast.success(status.private ? t('hatena.addedPrivate') : t('hatena.addedPublic'))
       }
     } catch (err) {

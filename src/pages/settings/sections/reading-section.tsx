@@ -15,6 +15,7 @@ export function ReadingSection() {
     indicatorStyle,
     internalLinks, setInternalLinks,
     categoryUnreadOnly, setCategoryUnreadOnly,
+    confirmMarkAllRead, setConfirmMarkAllRead,
     showThumbnails, setShowThumbnails,
     showFeedActivity, setShowFeedActivity,
     chatPosition, setChatPosition,
@@ -403,6 +404,19 @@ export function ReadingSection() {
         />
       )}
 
+      <div className="mt-6">
+        <p className="text-sm text-text mb-1">{t('settings.confirmMarkAllRead')}</p>
+        <p className="text-xs text-muted mb-3">{t('settings.confirmMarkAllReadDesc')}</p>
+        <RadioGroup
+          name="confirmMarkAllRead"
+          options={[
+            { value: 'on' as const, label: t('settings.confirmMarkAllReadOn') },
+            { value: 'off' as const, label: t('settings.confirmMarkAllReadOff') },
+          ]}
+          value={confirmMarkAllRead}
+          onChange={setConfirmMarkAllRead}
+        />
+      </div>
     </section>
   )
 }

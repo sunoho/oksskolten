@@ -17,6 +17,11 @@ describe('ConfirmDialog', () => {
     expect(screen.getByText('Are you sure you want to delete?')).toBeTruthy()
   })
 
+  it('focuses the confirm button first when focusConfirm is set', async () => {
+    render(<ConfirmDialog {...defaultProps} confirmLabel="Go" focusConfirm />)
+    await vi.waitFor(() => expect(document.activeElement).toBe(screen.getByText('Go')))
+  })
+
   it('renders default confirm label', () => {
     render(<ConfirmDialog {...defaultProps} />)
     expect(screen.getByText('OK')).toBeTruthy()

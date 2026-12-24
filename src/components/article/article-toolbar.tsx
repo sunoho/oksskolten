@@ -71,7 +71,7 @@ export function ArticleToolbar({
           <path d="M4 1h7v7M11 1L5 7" />
         </svg>
       </ActionChip>
-      <HatenaBookmarkButton url={article.url} />
+      <HatenaBookmarkButton url={article.url} onAdded={() => { if (!isLiked) onToggleLike() }} />
       <ActionChip onClick={() => setCommentsOpen(true)} tooltip={t('hatena.commentsTooltip')}>
         <MessageSquareText className="w-3.5 h-3.5" />
         {!!hatenaCount && <span className="tabular-nums font-semibold" style={{ color: '#00a4de' }}>{hatenaCount}</span>}

@@ -458,10 +458,6 @@ export const ArticleList = forwardRef<ArticleListHandle, object>(function Articl
   // The confirmation uses an in-app dialog: native confirm() is unreliable in mobile PWAs
   const [markAllConfirmOpen, setMarkAllConfirmOpen] = useState(false)
   const canMarkAllRead = isInbox || !!feedId || !!categoryId
-  const markAllRead = useCallback(async () => {
-    setMarkAllConfirmOpen(true)
-  }, [])
-
   const doMarkAllRead = useCallback(async () => {
     setMarkAllConfirmOpen(false)
     try {
@@ -491,6 +487,14 @@ export const ArticleList = forwardRef<ArticleListHandle, object>(function Articl
     void globalMutate((key: string) => typeof key === 'string' && key.startsWith('/api/feeds'))
     toast(t('toast.markedAllRead'))
   }, [t, feedId, categoryId, isInbox, feedsData, rawArticles, mutate, globalMutate])
+
+  const markAllRead = useCallback(async () => {
+    if (settings.confirmMarkAllRead === 'off') {
+      await doMarkAllRead()
+      return
+    }
+    setMarkAllConfirmOpen(true)
+  }, [settings.confirmMarkAllRead, doMarkAllRead])
 
   useImperativeHandle(ref, () => ({
     revalidate: () => mutate(),
@@ -726,6 +730,7 @@ export const ArticleList = forwardRef<ArticleListHandle, object>(function Articl
           title={t('articles.markAllRead')}
           message={t('articles.markAllReadConfirm')}
           confirmLabel={t('articles.markAllRead')}
+          focusConfirm
           onConfirm={() => { void doMarkAllRead() }}
           onCancel={() => setMarkAllConfirmOpen(false)}
         />

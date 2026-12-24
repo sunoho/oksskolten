@@ -1,3 +1,4 @@
+import { useRef } from 'react'
 import { useI18n } from '../../lib/i18n'
 import {
   AlertDialog,
@@ -16,6 +17,8 @@ interface ConfirmDialogProps {
   confirmLabel?: string
   cancelLabel?: string
   danger?: boolean
+  /** Focus the confirm button when the dialog opens (default: the cancel button) */
+  focusConfirm?: boolean
   onConfirm: () => void
   onCancel: () => void
 }
@@ -37,14 +40,19 @@ export function ConfirmDialog({
   confirmLabel = 'OK',
   cancelLabel,
   danger = false,
+  focusConfirm = false,
   onConfirm,
   onCancel,
 }: ConfirmDialogProps) {
   const { t } = useI18n()
+  const confirmRef = useRef<HTMLButtonElement>(null)
 
   return (
     <AlertDialog open onOpenChange={(open) => { if (!open) onCancel() }}>
-      <AlertDialogContent onKeyDown={moveFocusWithArrows}>
+      <AlertDialogContent
+        onKeyDown={moveFocusWithArrows}
+        onOpenAutoFocus={focusConfirm ? (e) => { e.preventDefault(); confirmRef.current?.focus() } : undefined}
+      >
         <AlertDialogHeader>
           <AlertDialogTitle className="text-base">{title}</AlertDialogTitle>
           <AlertDialogDescription>{message}</AlertDialogDescription>
@@ -54,6 +62,7 @@ export function ConfirmDialog({
             {cancelLabel ?? t('confirm.cancel')}
           </AlertDialogCancel>
           <AlertDialogAction
+            ref={confirmRef}
             onClick={onConfirm}
             className={danger ? 'bg-error text-accent-text hover:opacity-80' : 'bg-accent text-accent-text hover:opacity-80'}
           >
