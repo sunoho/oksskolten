@@ -20,8 +20,6 @@ const STAR_ENTRIES_API = 'https://s.hatena.ne.jp/entries.json'
 const STAR_ENTRY_API = 'https://s.hatena.ne.jp/entry.json'
 const STAR_BATCH = 25
 const STAR_TTL = 5 * 60_000
-const IGNORE_USERS_URL = 'https://b.hatena.ne.jp/api/my/ignore_users'
-const IGNORE_TTL = 10 * 60_000
 
 const KEY = {
   consumerKey: 'hatena.consumer_key',
@@ -30,13 +28,13 @@ const KEY = {
   tokenSecret: 'hatena.access_secret',
   user: 'hatena.user',
   private: 'hatena.private',
+  ignoreUsers: 'hatena.ignore_users',
 } as const
 
 const countCache = new Map<string, { count: number; expires: number }>()
 const starCache = new Map<string, { stars: number; expires: number }>()
-let ignoreCache: { key: string; users: Set<string>; expires: number } | null = null
 /** Test helper */
-export function resetHatenaCaches() { starCache.clear(); ignoreCache = null }
+export function resetHatenaCaches() { starCache.clear() }
 
 const pending = new TtlStore<{ tokenSecret: string }>(PENDING_TTL)
 
@@ -45,6 +43,7 @@ const ConfigBody = z.object({
   consumerSecret: z.string().optional(),
   private: z.boolean().optional(),
 })
+const IgnoreUsersBody = z.object({ json: z.string().max(1_000_000) })
 const ConnectBody = z.object({ origin: z.string().optional() })
 const CountsQuery = z.object({ url: z.union([z.string(), z.array(z.string())]) })
 const UrlQuery = z.object({ url: z.string().url() })
@@ -79,64 +78,23 @@ function countYellowStars(entry: { stars?: unknown }): number {
   return n
 }
 
-/** Pull user names out of the (loosely specified) ignore_users response. */
-export function extractIgnoreUsers(body: unknown): string[] {
-  const list = Array.isArray(body)
-    ? body
-    : body && typeof body === 'object'
-      ? ((): unknown[] => {
-          const o = body as Record<string, unknown>
-          for (const k of ['users', 'ignore_users', 'ignores', 'ignored_users', 'data']) {
-            if (Array.isArray(o[k])) return o[k] as unknown[]
-          }
-          return []
-        })()
-      : []
-  const names: string[] = []
-  for (const item of list) {
-    if (typeof item === 'string') names.push(item)
-    else if (item && typeof item === 'object') {
-      const o = item as Record<string, unknown>
-      const v = o.name ?? o.user ?? o.url_name ?? o.id ?? o.username
-      if (typeof v === 'string') names.push(v)
-    }
-  }
-  return names
+/**
+ * Parse a pasted mute list: `{"users": ["a", "b"]}` (or a bare array of names).
+ * Returns null when the text is not in that shape.
+ */
+export function parseIgnoreUsers(text: string): string[] | null {
+  let body: unknown
+  try { body = JSON.parse(text) } catch { return null }
+  const list = Array.isArray(body) ? body : (body as { users?: unknown } | null)?.users
+  if (!Array.isArray(list) || !list.every(u => typeof u === 'string')) return null
+  return [...new Set((list as string[]).map(u => u.trim()).filter(Boolean))]
 }
 
-/** Users muted by the connected Hatena account (empty when not connected or on any error). */
-type Log = { warn: (obj: object, msg: string) => void }
-
-async function fetchMutedUsers(log?: Log): Promise<Set<string>> {
-  const creds = accessCreds()
-  if (!creds) return new Set()
-  const key = creds.token
-  const now = Date.now()
-  if (ignoreCache && ignoreCache.key === key && ignoreCache.expires > now) return ignoreCache.users
-  try {
-    const params = { limit: '10000' }
-    const res = await fetch(`${IGNORE_USERS_URL}?limit=10000`, {
-      headers: { Authorization: buildOAuth1Header('GET', IGNORE_USERS_URL, params, creds), Accept: 'application/json' },
-      signal: AbortSignal.timeout(10_000),
-    })
-    const text = await res.text()
-    if (!res.ok) {
-      log?.warn({ status: res.status, head: text.slice(0, 120) }, 'hatena: ignore_users request failed; mute list not applied')
-      return new Set()
-    }
-    let body: unknown = null
-    try { body = JSON.parse(text) } catch { /* not JSON */ }
-    const users = new Set(extractIgnoreUsers(body))
-    if (users.size === 0) {
-      // Either nobody is muted or the response has an unexpected shape: leave a trace to tell them apart
-      log?.warn({ status: res.status, head: text.slice(0, 120) }, 'hatena: ignore_users returned no users')
-    }
-    ignoreCache = { key, users, expires: now + IGNORE_TTL }
-    return users
-  } catch (err) {
-    log?.warn({ err: err instanceof Error ? err.message : String(err) }, 'hatena: ignore_users request error; mute list not applied')
-    return new Set()
-  }
+/** Mute list saved in the settings page */
+function mutedUsers(): Set<string> {
+  const raw = getSetting(KEY.ignoreUsers)
+  const list = raw ? parseIgnoreUsers(raw) : null
+  return new Set(list ?? [])
 }
 
 /** Yellow star count per bookmark permalink. Missing / failed lookups count as 0. */
@@ -234,22 +192,22 @@ export async function hatenaRoutes(app: FastifyInstance): Promise<void> {
     const q = CallbackQuery.parse(request.query)
     const entry = q.oauth_token ? pending.consume(q.oauth_token) : null
     if (!entry || !q.oauth_verifier || q.denied) {
-      return reply.redirect('/settings/integration?hatena=error')
+      return reply.redirect('/settings/hatena?hatena=error')
     }
     const c = consumer()
-    if (!c) return reply.redirect('/settings/integration?hatena=error')
+    if (!c) return reply.redirect('/settings/hatena?hatena=error')
     try {
       const auth = buildOAuth1Header('POST', ACCESS_TOKEN_URL, {}, { ...c, token: q.oauth_token, tokenSecret: entry.tokenSecret }, { oauth_verifier: q.oauth_verifier })
       const res = await fetch(ACCESS_TOKEN_URL, { method: 'POST', headers: { Authorization: auth }, signal: AbortSignal.timeout(10_000) })
-      if (!res.ok) return reply.redirect('/settings/integration?hatena=error')
+      if (!res.ok) return reply.redirect('/settings/hatena?hatena=error')
       const data = parseForm(await res.text())
-      if (!data.oauth_token || !data.oauth_token_secret) return reply.redirect('/settings/integration?hatena=error')
+      if (!data.oauth_token || !data.oauth_token_secret) return reply.redirect('/settings/hatena?hatena=error')
       upsertSetting(KEY.token, data.oauth_token)
       upsertSetting(KEY.tokenSecret, data.oauth_token_secret)
       upsertSetting(KEY.user, data.url_name || '')
-      return reply.redirect('/settings/integration?hatena=ok')
+      return reply.redirect('/settings/hatena?hatena=ok')
     } catch {
-      return reply.redirect('/settings/integration?hatena=error')
+      return reply.redirect('/settings/hatena?hatena=error')
     }
   })
 
@@ -392,6 +350,26 @@ export async function hatenaRoutes(app: FastifyInstance): Promise<void> {
     }
   })
 
+  // Mute list pasted in the settings page
+  app.get('/api/hatena/ignore-users', { preHandler: [requireAuth] }, async (_request, reply) => {
+    reply.header('Cache-Control', 'no-store')
+    reply.send({ count: mutedUsers().size })
+  })
+
+  app.put('/api/hatena/ignore-users', { preHandler: [requireAuth] }, async (request, reply) => {
+    const body = parseOrBadRequest(IgnoreUsersBody, request.body, reply)
+    if (!body) return
+    const users = parseIgnoreUsers(body.json)
+    if (!users) return reply.status(400).send({ error: 'Invalid mute list: expected {"users": ["name", ...]}' })
+    upsertSetting(KEY.ignoreUsers, JSON.stringify(users))
+    reply.send({ ok: true, count: users.length })
+  })
+
+  app.delete('/api/hatena/ignore-users', { preHandler: [requireAuth] }, async (_request, reply) => {
+    deleteSetting(KEY.ignoreUsers)
+    reply.send({ ok: true, count: 0 })
+  })
+
   // Public bookmark comments of a URL (proxied: the Hatena endpoint sends no CORS headers)
   app.get('/api/hatena/comments', { preHandler: [requireAuth] }, async (request, reply) => {
     reply.header('Cache-Control', 'no-store')
@@ -408,14 +386,9 @@ export async function hatenaRoutes(app: FastifyInstance): Promise<void> {
         bookmarks?: Array<{ user: string; comment?: string; tags?: string[]; timestamp?: string }>
       }
       if (!data) return reply.send({ count: 0, entry_url: null, comments: [] })
-      const muted = await fetchMutedUsers(request.log)
-      const withComment = (data.bookmarks ?? []).filter(b => b.comment && b.comment.trim())
-      let visible = withComment.filter(b => !muted.has(b.user))
-      // Muting every commenter is far more likely a bad mute list than reality: show them all instead
-      if (withComment.length > 0 && visible.length === 0) {
-        request.log.warn({ muted: muted.size, comments: withComment.length }, 'hatena: mute list matched every commenter; ignoring it')
-        visible = withComment
-      }
+      const muted = mutedUsers()
+      const visible = (data.bookmarks ?? [])
+        .filter(b => b.comment && b.comment.trim() && !muted.has(b.user))
       // Star target of a bookmark: its permalink on the bookmark page
       const eid = data.eid != null ? String(data.eid) : ''
       const permalink = (b: { user: string; timestamp?: string }) => {

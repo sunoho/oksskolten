@@ -12,11 +12,12 @@ import { GeneralTab } from './settings/general-tab'
 const AppearanceTab = lazy(() => import('./settings/appearance-tab').then(m => ({ default: m.AppearanceTab })))
 import { IntegrationTab } from './settings/integration-tab'
 import { DataTab } from './settings/data-tab'
+import { HatenaTab } from './settings/hatena-tab'
 import { Separator } from '@/components/ui/separator'
 
 declare const __APP_VERSION__: string
 
-const TABS = ['general', 'appearance', 'integration', 'plugins', 'security', 'data', 'viewer', 'about'] as const
+const TABS = ['general', 'appearance', 'integration', 'hatena', 'plugins', 'security', 'data', 'viewer', 'about'] as const
 
 export function SettingsPage() {
   const { tab: tabParam } = useParams<{ tab?: string }>()
@@ -90,6 +91,10 @@ export function SettingsPage() {
 
           {tab === 'integration' && (
             <IntegrationTab />
+          )}
+
+          {tab === 'hatena' && (
+            <HatenaTab />
           )}
 
           {tab === 'security' && (

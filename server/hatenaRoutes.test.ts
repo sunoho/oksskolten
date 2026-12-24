@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import Fastify from 'fastify'
 import { setupTestDb } from './__tests__/helpers/testDb.js'
 import { upsertSetting } from './db.js'
-import { hatenaRoutes, extractIgnoreUsers, resetHatenaCaches } from './hatenaRoutes.js'
+import { hatenaRoutes, parseIgnoreUsers, resetHatenaCaches } from './hatenaRoutes.js'
 
 const COMMENTS_URL = 'https://b.hatena.ne.jp/entry/jsonlite/'
 const bookmarks = [
@@ -13,17 +13,13 @@ const bookmarks = [
   { user: 'nocomment', comment: '', tags: [], timestamp: '2026/12/05 14:00' },
 ]
 
-function mockFetch(opts: { ignore?: unknown; stars?: Record<string, unknown[]>; starsOk?: boolean }) {
+function mockFetch(opts: { stars?: Record<string, unknown[]>; starsOk?: boolean }) {
   const calls: string[] = []
-  vi.stubGlobal('fetch', vi.fn(async (input: string, init?: { headers?: Record<string, string> }) => {
+  vi.stubGlobal('fetch', vi.fn(async (input: string) => {
     const url = String(input)
     calls.push(url)
     if (url.startsWith(COMMENTS_URL)) {
       return Response.json({ count: 5, entry_url: 'https://b.hatena.ne.jp/entry/1', eid: '999', bookmarks })
-    }
-    if (url.startsWith('https://b.hatena.ne.jp/api/my/ignore_users')) {
-      expect(init?.headers?.Authorization).toContain('OAuth ')
-      return Response.json(opts.ignore ?? [])
     }
     if (url.startsWith('https://s.hatena.ne.jp/entries.json')) {
       if (opts.starsOk === false) return new Response('x', { status: 500 })
@@ -61,8 +57,8 @@ describe('GET /api/hatena/comments', () => {
 
   it('sorts by yellow star count (stable), counts collapsed star items, drops muted users', async () => {
     connect()
+    upsertSetting('hatena.ignore_users', JSON.stringify(['muted']))
     mockFetch({
-      ignore: { users: ['muted'] },
       stars: {
         [uri('alice', '20261201')]: [{ name: 'x' }],
         [uri('bob', '20261202')]: [{ count: 12 }, { name: 'y' }],
@@ -78,11 +74,17 @@ describe('GET /api/hatena/comments', () => {
     expect(comments[0]).not.toHaveProperty('tags')
   })
 
+  it('applies the mute list without a Hatena connection', async () => {
+    upsertSetting('hatena.ignore_users', JSON.stringify(['alice', 'carol']))
+    mockFetch({})
+    const res = await get()
+    expect(res.json().comments.map((c: { user: string }) => c.user)).toEqual(['bob', 'muted'])
+  })
+
   it('works without a Hatena connection (no mute list, original order)', async () => {
-    const calls = mockFetch({})
+    mockFetch({})
     const res = await get()
     expect(res.json().comments.map((c: { user: string }) => c.user)).toEqual(['alice', 'bob', 'muted', 'carol'])
-    expect(calls.some(u => u.includes('ignore_users'))).toBe(false)
   })
 
   it('falls back to entry.json when the bulk endpoint fails', async () => {
@@ -90,30 +92,43 @@ describe('GET /api/hatena/comments', () => {
     const res = await get()
     expect(res.json().comments[0]).toMatchObject({ user: 'carol', stars: 2 })
   })
+})
 
-  it('ignores a mute list that would hide every commenter', async () => {
-    connect()
-    mockFetch({ ignore: ['alice', 'bob', 'muted', 'carol'] })
-    const res = await get()
-    expect(res.json().comments.map((c: { user: string }) => c.user)).toEqual(['alice', 'bob', 'muted', 'carol'])
+describe('/api/hatena/ignore-users', () => {
+  let app: ReturnType<typeof Fastify>
+  beforeEach(async () => {
+    process.env.AUTH_DISABLED = '1'
+    setupTestDb()
+    app = Fastify()
+    await app.register(hatenaRoutes)
+  })
+  afterEach(() => { delete process.env.AUTH_DISABLED })
+  const put = (json: string) => app.inject({ method: 'PUT', url: '/api/hatena/ignore-users', payload: { json } })
+
+  it('saves a pasted {"users": [...]} list, counts it and clears it', async () => {
+    expect((await app.inject({ method: 'GET', url: '/api/hatena/ignore-users' })).json().count).toBe(0)
+    const res = await put('{"users":["a","b","a"," c "]}')
+    expect(res.statusCode).toBe(200)
+    expect(res.json().count).toBe(3)
+    expect((await app.inject({ method: 'GET', url: '/api/hatena/ignore-users' })).json().count).toBe(3)
+    expect((await app.inject({ method: 'DELETE', url: '/api/hatena/ignore-users' })).statusCode).toBe(200)
+    expect((await app.inject({ method: 'GET', url: '/api/hatena/ignore-users' })).json().count).toBe(0)
   })
 
-  it('still answers when the mute list request fails', async () => {
-    connect()
-    mockFetch({})
-    const orig = globalThis.fetch
-    vi.stubGlobal('fetch', vi.fn(async (u: string, i?: unknown) => String(u).includes('ignore_users') ? new Response('', { status: 403 }) : (orig as typeof fetch)(u, i as RequestInit)))
-    const res = await get()
-    expect(res.statusCode).toBe(200)
-    expect(res.json().comments).toHaveLength(4)
+  it('rejects text that is not a mute list and keeps the old one', async () => {
+    await put('{"users":["a"]}')
+    expect((await put('not json')).statusCode).toBe(400)
+    expect((await put('{"users":[1,2]}')).statusCode).toBe(400)
+    expect((await put('{"foo":[]}')).statusCode).toBe(400)
+    expect((await app.inject({ method: 'GET', url: '/api/hatena/ignore-users' })).json().count).toBe(1)
   })
 })
 
-describe('extractIgnoreUsers', () => {
-  it('accepts several response shapes', () => {
-    expect(extractIgnoreUsers(['a', 'b'])).toEqual(['a', 'b'])
-    expect(extractIgnoreUsers({ users: [{ name: 'a' }, { url_name: 'b' }] })).toEqual(['a', 'b'])
-    expect(extractIgnoreUsers({ ignore_users: ['a'] })).toEqual(['a'])
-    expect(extractIgnoreUsers(null)).toEqual([])
+describe('parseIgnoreUsers', () => {
+  it('accepts the object form and a bare array, rejects anything else', () => {
+    expect(parseIgnoreUsers('{"users":["a","b"]}')).toEqual(['a', 'b'])
+    expect(parseIgnoreUsers('["a"]')).toEqual(['a'])
+    expect(parseIgnoreUsers('{"users":"a"}')).toBeNull()
+    expect(parseIgnoreUsers('')).toBeNull()
   })
 })

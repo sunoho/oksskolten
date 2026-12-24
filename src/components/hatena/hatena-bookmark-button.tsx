@@ -22,7 +22,7 @@ export function HatenaBookmarkButton({ url }: { url: string }) {
     if (busy) return
     if (!status?.connected) {
       toast.error(t('hatena.notConnected'), {
-        action: { label: t('hatena.openSettings'), onClick: () => { void navigate('/settings/integration') } },
+        action: { label: t('hatena.openSettings'), onClick: () => { void navigate('/settings/hatena') } },
       })
       return
     }

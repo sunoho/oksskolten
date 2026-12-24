@@ -1,5 +1,6 @@
 import { demoStore } from './demo-store'
 import { dt, getLocale, streamText } from './i18n'
+import { ApiError } from '../api-base'
 
 // ---------------------------------------------------------------------------
 // Intercept global fetch for endpoints that use raw fetch (SSE streams, etc.)
@@ -95,7 +96,7 @@ function extractId(path: string, pattern: RegExp): number | null {
 
 // --- GET (SWR fetcher signature) ---
 // Demo Hatena Bookmark state (in-memory)
-const demoHatena = { bookmarked: new Set<string>(), private: false }
+const demoHatena = { bookmarked: new Set<string>(), private: false, muted: 0 }
 function demoHatenaCount(u: string): number {
   let h = 0
   for (const c of u) h = (h * 31 + c.charCodeAt(0)) >>> 0
@@ -115,6 +116,9 @@ export async function demoFetcher(url: string): Promise<unknown> {
     const counts: Record<string, number> = {}
     for (const u of params.getAll('url')) counts[u] = demoHatenaCount(u) + (demoHatena.bookmarked.has(u) ? 1 : 0)
     return { counts }
+  }
+  if (path === '/api/hatena/ignore-users') {
+    return { count: demoHatena.muted }
   }
   if (path === '/api/hatena/bookmark') {
     return { bookmarked: demoHatena.bookmarked.has(params.get('url') ?? ''), connected: true }
@@ -257,7 +261,6 @@ export async function demoApiPost(url: string, body?: unknown): Promise<unknown>
     const { url: articleUrl, force } = asBody<{ url: string; force?: boolean }>(body)
     const result = demoStore.addArticleFromUrl({ url: articleUrl, force })
     if (result.status === 409) {
-      const { ApiError } = await import('../api-base')
       throw new ApiError('Conflict', 409, result.data as Record<string, unknown>)
     }
     return result.data
@@ -361,9 +364,31 @@ export async function demoApiPatch(url: string, body: unknown): Promise<unknown>
   return {}
 }
 
+// --- PUT ---
+export async function demoApiPut(url: string, body: unknown): Promise<unknown> {
+  const { path } = parsePath(url)
+  if (path === '/api/hatena/ignore-users') {
+    try {
+      const parsed = JSON.parse(asBody<{ json: string }>(body).json) as { users?: unknown[] } | unknown[]
+      const list = Array.isArray(parsed) ? parsed : parsed.users
+      if (!Array.isArray(list)) throw new Error('invalid')
+      demoHatena.muted = new Set(list.map(String)).size
+      return { ok: true, count: demoHatena.muted }
+    } catch {
+      throw new ApiError('Invalid mute list', 400, {})
+    }
+  }
+  return {}
+}
+
 // --- DELETE ---
 export async function demoApiDelete(url: string): Promise<unknown> {
   const { path, params } = parsePath(url)
+
+  if (path === '/api/hatena/ignore-users') {
+    demoHatena.muted = 0
+    return { ok: true, count: 0 }
+  }
 
   if (path === '/api/hatena/bookmark') {
     demoHatena.bookmarked.delete(params.get('url') ?? '')
