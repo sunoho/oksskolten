@@ -6,7 +6,7 @@ import { useSWRConfig } from 'swr'
 import { fetcher } from '../../lib/fetcher'
 import { markSeenOnServer } from '../../lib/markSeenWithQueue'
 import { useI18n } from '../../lib/i18n'
-import { trackRead, getReadIds, isReadInSession } from '../../lib/readTracker'
+import { trackRead, untrackRead, getReadIds, isReadInSession } from '../../lib/readTracker'
 import { isRecentSidebarNavigation, openInBackgroundTab } from '../../lib/listNavigation'
 import { useIsTouchDevice } from '../../hooks/use-is-touch-device'
 import { useClipFeedId } from '../../hooks/use-clip-feed-id'
@@ -16,7 +16,7 @@ import { FeedMetricsBar } from '../feed/feed-metrics-bar'
 import { UnreadOnlyMenuItems } from '../feed/unread-only-menu-items'
 import { SwipeableArticleCard } from './swipeable-article-card'
 import { ContextMenu, ContextMenuTrigger, ContextMenuContent, ContextMenuItem, ContextMenuSeparator } from '../ui/context-menu'
-import { CheckCheck, ExternalLink, ListChecks } from 'lucide-react'
+import { CheckCheck, ExternalLink, ListChecks, Mail, MailOpen } from 'lucide-react'
 import { ConfirmDialog } from '../ui/confirm-dialog'
 import { articleUrlToPath } from '../../lib/url'
 import { ArticleOverlay } from './article-overlay'
@@ -296,14 +296,21 @@ export const ArticleList = forwardRef<ArticleListHandle, object>(function Articl
   const batchQueue = useRef(new Set<number>())
   const flushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
+  // Read-state writes are sent one after another, so that a batch still in flight
+  // can never overwrite a later "mark as unread" (and vice versa)
+  const seenWriteRef = useRef<Promise<unknown>>(Promise.resolve())
+
   const flushBatch = useCallback(() => {
     if (batchQueue.current.size === 0) return
     const ids = [...batchQueue.current]
     batchQueue.current.clear()
-    markSeenOnServer(ids)
-      .then(() => globalMutate(
-        (key: string) => typeof key === 'string' && key.startsWith('/api/feeds'),
-      ))
+    seenWriteRef.current = seenWriteRef.current
+      .then(() => markSeenOnServer(ids))
+      .then(() => {
+        void globalMutate(
+          (key: string) => typeof key === 'string' && key.startsWith('/api/feeds'),
+        )
+      })
       .catch(() => {})
   }, [globalMutate])
 
@@ -327,6 +334,43 @@ export const ArticleList = forwardRef<ArticleListHandle, object>(function Articl
     batchQueue.current.add(articleId)
     scheduleFlush()
   }, [scheduleFlush])
+
+  // Mark a single article as unread again
+  const markUnread = useCallback((article: ArticleListItem) => {
+    // Undo every local record of "read", including a batch entry that is not sent yet
+    batchQueue.current.delete(article.id)
+    untrackRead(article.id)
+    setAutoReadIds(prev => {
+      if (!prev.has(article.id)) return prev
+      const next = new Set(prev)
+      next.delete(article.id)
+      return next
+    })
+    void mutate(
+      (pages) => pages?.map(page => ({
+        ...page,
+        articles: page.articles.map(a =>
+          a.id === article.id ? { ...a, seen_at: null, read_at: null } : a
+        ),
+      })),
+      { revalidate: false },
+    )
+    void globalMutate(
+      `/api/articles/by-url?url=${encodeURIComponent(article.url)}`,
+      (curr: Record<string, unknown> | undefined) => (curr ? { ...curr, seen_at: null, read_at: null } : curr),
+      { revalidate: false },
+    )
+    seenWriteRef.current = seenWriteRef.current
+      .then(() => apiPatch(`/api/articles/${article.id}/seen`, { seen: false }))
+      .then(() => {
+        void globalMutate((key: string) => typeof key === 'string' && key.startsWith('/api/feeds'))
+      })
+      .catch(() => {
+        // Roll back on failure
+        markRead(article.id)
+        toast.error(t('toast.markUnreadFailed'))
+      })
+  }, [mutate, globalMutate, markRead, t])
 
   // Stable ref so the observer callback always sees the latest markRead
   const markReadRef = useRef(markRead)
@@ -621,6 +665,8 @@ export const ArticleList = forwardRef<ArticleListHandle, object>(function Articl
             onClick: handleOverlayOpen,
             ...displayConfig,
           }
+          const isRead = effectiveArticle.seen_at != null || isReadInSession(article.id)
+          const toggleRead = () => { if (isRead) markUnread(article); else markRead(article.id) }
           const isKbFocused = focusedItemId === String(article.id)
           const isRowLayout = layout === 'list' || layout === 'compact'
           const desktopActions = !isTouchDevice && isRowLayout
@@ -631,7 +677,8 @@ export const ArticleList = forwardRef<ArticleListHandle, object>(function Articl
             : undefined
           const swipeActions = isRowLayout
             ? {
-                onMarkRead: markReadIfUnread,
+                isRead,
+                onToggleRead: toggleRead,
                 onToggleBookmark: () => toggleFlag(effectiveArticle, 'bookmark'),
                 onToggleLike: () => toggleFlag(effectiveArticle, 'like'),
               }
@@ -669,6 +716,12 @@ export const ArticleList = forwardRef<ArticleListHandle, object>(function Articl
                   <ContextMenuItem onSelect={() => { openInBackgroundTab(article.url); markReadIfUnread() }}>
                     <ExternalLink size={16} strokeWidth={1.5} />
                     {t('article.openOriginal')}
+                  </ContextMenuItem>
+                  <ContextMenuItem onSelect={toggleRead}>
+                    {isRead
+                      ? <Mail size={16} strokeWidth={1.5} />
+                      : <MailOpen size={16} strokeWidth={1.5} />}
+                    {isRead ? t('article.markAsUnread') : t('article.markAsRead')}
                   </ContextMenuItem>
                   <UnreadOnlyMenuItems />
                   <ContextMenuSeparator />

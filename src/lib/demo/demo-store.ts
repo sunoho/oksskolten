@@ -383,6 +383,18 @@ export const demoStore = {
     return { success: true }
   },
 
+  markSeen(id: number, seen: boolean) {
+    const article = articles.find(a => a.id === id)
+    if (!article) return { seen_at: null, read_at: null }
+    if (seen) {
+      article.seen_at = article.seen_at ?? new Date().toISOString()
+    } else {
+      article.seen_at = null
+      article.read_at = null
+    }
+    return { seen_at: article.seen_at, read_at: article.read_at }
+  },
+
   markAllSeenByFeed(feedId: number) {
     const now = new Date().toISOString()
     articles.filter(a => a.feed_id === feedId).forEach(a => {

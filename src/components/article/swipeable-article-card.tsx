@@ -9,7 +9,8 @@ import type { ArticleListItem } from '../../../shared/types'
 import type { LayoutName } from '../../data/layouts'
 
 export interface SwipeActions {
-  onMarkRead: () => void
+  isRead: boolean
+  onToggleRead: () => void
   onToggleBookmark: () => void
   onToggleLike: () => void
 }
@@ -19,17 +20,15 @@ interface SwipeableArticleCardProps extends ArticleDisplayConfig {
   layout?: LayoutName
   isFeatured?: boolean
   onClick?: (e: React.MouseEvent<HTMLAnchorElement>) => void
-  /** List / compact layouts: right-to-left = mark as read, left-to-right = reveal actions */
+  /** List / compact layouts: right-to-left = reveal actions (left-to-right opens the sidebar) */
   swipeActions?: SwipeActions
   onOpenOriginal?: () => void
 }
 
 const SWIPE_THRESHOLD = 80
 const VELOCITY_THRESHOLD = 500
-/** Width of the revealed action panel (compact layout) */
-const ACTION_WIDTH = 104
-/** How far the card may travel to the left (compact layout) */
-const MARK_WIDTH = 96
+/** Width of the revealed action panel (list / compact layouts) */
+const ACTION_WIDTH = 156
 const SPRING = { type: 'spring', stiffness: 500, damping: 40 } as const
 
 export function SwipeableArticleCard({
@@ -53,8 +52,7 @@ export function SwipeableArticleCard({
 
   // Background indicator opacity based on drag distance
   const leftOpacity = useTransform(x, [-SWIPE_THRESHOLD, 0], [1, 0])
-  const markOpacity = useTransform(x, [-MARK_WIDTH * 0.6, 0], [1, 0])
-  const actionsOpacity = useTransform(x, [0, ACTION_WIDTH * 0.5], [0, 1])
+  const actionsOpacity = useTransform(x, [-ACTION_WIDTH * 0.5, 0], [1, 0])
 
   const snapTo = (value: number) => { void animate(x, value, SPRING) }
 
@@ -70,20 +68,14 @@ export function SwipeableArticleCard({
 
     if (compactMode && swipeActions) {
       if (revealed) {
-        if (offset.x < -24 || velocity.x < -VELOCITY_THRESHOLD) closeActions()
-        else snapTo(ACTION_WIDTH)
+        if (offset.x > 24 || velocity.x > VELOCITY_THRESHOLD) closeActions()
+        else snapTo(-ACTION_WIDTH)
         return
       }
-      // Right-to-left → mark as read (without opening)
-      if (offset.x < -SWIPE_THRESHOLD * 0.75 || velocity.x < -VELOCITY_THRESHOLD) {
-        swipeActions.onMarkRead()
-        snapTo(0)
-        return
-      }
-      // Left-to-right → reveal read-later / like buttons
-      if (offset.x > SWIPE_THRESHOLD * 0.6 || velocity.x > VELOCITY_THRESHOLD) {
+      // Right-to-left → reveal read-later / like / read buttons
+      if (offset.x < -SWIPE_THRESHOLD * 0.6 || velocity.x < -VELOCITY_THRESHOLD) {
         setRevealed(true)
-        snapTo(ACTION_WIDTH)
+        snapTo(-ACTION_WIDTH)
         return
       }
       snapTo(0)
@@ -113,20 +105,12 @@ export function SwipeableArticleCard({
   const actionBtn = 'w-11 h-11 rounded-full flex items-center justify-center transition-colors'
 
   return (
-    <div className="relative overflow-hidden select-none" data-no-drawer-swipe={compactMode ? '' : undefined}>
+    <div className="relative overflow-hidden select-none" data-no-drawer-swipe={revealed ? '' : undefined}>
       {compactMode && swipeActions ? (
         <>
-          {/* Right-to-left background (mark as read) */}
+          {/* Right-to-left background (read later / like / read) */}
           <motion.div
-            className="absolute inset-0 flex items-center justify-end pr-5 gap-1.5 bg-accent/20 text-accent text-xs font-medium"
-            style={{ opacity: markOpacity }}
-          >
-            <Check className="w-4 h-4" />
-            {t('article.markRead')}
-          </motion.div>
-          {/* Left-to-right background (read later / like) */}
-          <motion.div
-            className="absolute inset-y-0 left-0 flex items-center justify-evenly bg-bg-subtle"
+            className="absolute inset-y-0 right-0 flex items-center justify-evenly bg-bg-subtle"
             style={{ opacity: actionsOpacity, width: ACTION_WIDTH }}
           >
             <button
@@ -147,6 +131,15 @@ export function SwipeableArticleCard({
             >
               <ThumbsUp className="w-5 h-5" fill={liked ? 'currentColor' : 'none'} />
             </button>
+            <button
+              type="button"
+              aria-label={swipeActions.isRead ? t('article.markAsUnread') : t('article.markAsRead')}
+              aria-pressed={swipeActions.isRead}
+              onClick={() => { swipeActions.onToggleRead(); closeActions() }}
+              className={`${actionBtn} ${swipeActions.isRead ? 'text-accent bg-accent/15' : 'text-muted'}`}
+            >
+              <Check className="w-5 h-5" />
+            </button>
           </motion.div>
         </>
       ) : (
@@ -163,9 +156,9 @@ export function SwipeableArticleCard({
       <motion.div
         style={{ x }}
         drag="x"
-        dragConstraints={compactMode ? { left: -MARK_WIDTH, right: ACTION_WIDTH } : { left: 0, right: 0 }}
+        dragConstraints={compactMode ? { left: -ACTION_WIDTH, right: 0 } : { left: 0, right: 0 }}
         dragSnapToOrigin={!compactMode}
-        dragElastic={compactMode ? 0.1 : 0.3}
+        dragElastic={compactMode ? { left: 0.1, right: 0 } : 0.3}
         dragMomentum={!compactMode}
         onDragStart={() => { isDragging.current = true }}
         onDragEnd={handleDragEnd}

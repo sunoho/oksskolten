@@ -328,6 +328,13 @@ export async function demoApiPatch(url: string, body: unknown): Promise<unknown>
     return demoStore.updateFeed(feedId, asBody<Record<string, unknown>>(body))
   }
 
+  // /api/articles/:id/seen
+  const seenId = extractId(path, /^\/api\/articles\/(\d+)\/seen$/)
+  if (seenId != null) {
+    const { seen } = asBody<{ seen: boolean }>(body)
+    return demoStore.markSeen(seenId, seen)
+  }
+
   // /api/articles/:id/bookmark
   const bookmarkId = extractId(path, /^\/api\/articles\/(\d+)\/bookmark$/)
   if (bookmarkId != null) {

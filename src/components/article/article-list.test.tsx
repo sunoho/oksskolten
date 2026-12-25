@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { MemoryRouter, Routes, Route, Outlet } from 'react-router-dom'
 import { LocaleContext } from '../../lib/i18n'
 import { KeyboardNavigationProvider } from '../../contexts/keyboard-navigation-context'
@@ -53,6 +53,7 @@ vi.mock('../../lib/markSeenWithQueue', () => ({
 vi.mock('../../lib/readTracker', () => ({
   trackRead: vi.fn(),
   isReadInSession: vi.fn(() => false),
+  untrackRead: vi.fn(),
   getReadIds: vi.fn(() => new Set<number>()),
 }))
 
@@ -191,6 +192,7 @@ describe('ArticleList', () => {
     vi.clearAllMocks()
     swrFeedsData = undefined
     mockSettings.autoMarkRead = 'off' as any
+    delete (mockSettings as any).layout
     // Stub IntersectionObserver for tests that enable autoMarkRead
     vi.stubGlobal('IntersectionObserver', class {
       constructor() {}
@@ -476,5 +478,40 @@ describe('ArticleList', () => {
     expect(pulses.length).toBeGreaterThan(0)
 
     vi.unstubAllGlobals()
+  })
+
+  it.each([
+    { seen_at: null, label: 'Mark as read' },
+    { seen_at: '2026-01-01', label: 'Mark as unread' },
+  ])('right-click menu offers "$label"', async ({ seen_at, label }) => {
+    const { useIsTouchDevice } = await import('../../hooks/use-is-touch-device')
+    vi.mocked(useIsTouchDevice).mockReturnValue(false)
+    ;(mockSettings as any).layout = 'list'
+    swrInfiniteReturn = {
+      ...swrInfiniteReturn,
+      data: [{ articles: [makeArticle({ id: 1, seen_at })], total: 1, has_more: false }],
+      isLoading: false,
+    }
+    renderArticleList()
+    fireEvent.contextMenu(screen.getByTestId('article-1'))
+    expect(await screen.findByText(label)).toBeTruthy()
+  })
+
+  it('marks a read article as unread from the right-click menu', async () => {
+    const { useIsTouchDevice } = await import('../../hooks/use-is-touch-device')
+    const { apiPatch } = await import('../../lib/fetcher')
+    const { untrackRead } = await import('../../lib/readTracker')
+    vi.mocked(useIsTouchDevice).mockReturnValue(false)
+    ;(mockSettings as any).layout = 'list'
+    swrInfiniteReturn = {
+      ...swrInfiniteReturn,
+      data: [{ articles: [makeArticle({ id: 1, seen_at: '2026-01-01' })], total: 1, has_more: false }],
+      isLoading: false,
+    }
+    renderArticleList()
+    fireEvent.contextMenu(screen.getByTestId('article-1'))
+    fireEvent.click(await screen.findByText('Mark as unread'))
+    expect(untrackRead).toHaveBeenCalledWith(1)
+    await waitFor(() => expect(apiPatch).toHaveBeenCalledWith('/api/articles/1/seen', { seen: false }))
   })
 })
