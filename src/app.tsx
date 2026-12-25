@@ -275,7 +275,7 @@ function ScrollRestore({ pathname, pageType }: { pathname: string; pageType: str
     if (pageType === 'list') {
       // Picking a view in the sidebar starts at the top; otherwise restore the old position
       if (isRecentSidebarNavigation()) window.scrollTo(0, 0)
-      else restoreScrollPosition(pathname)
+      else return restoreScrollPosition(pathname)
     }
   }, [pathname, pageType])
   return null
@@ -303,10 +303,10 @@ function AnimatedRoutes() {
   const prevPathname = useRef(location.pathname)
   useEffect(() => {
     if (prevPathname.current !== location.pathname) {
-      saveScrollPosition(prevPathname.current)
+      saveScrollPosition(prevPathname.current, pageType === 'detail')
       prevPathname.current = location.pathname
     }
-  }, [location.pathname])
+  }, [location.pathname, pageType])
 
   // Only slide-in on touch devices navigating forward to a detail page
   const isDetailSlide = isTouchDevice && pageType === 'detail' && currentAction === 'PUSH'
