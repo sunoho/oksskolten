@@ -1,4 +1,4 @@
-import { BrowserRouter, Routes, Route, Navigate, Outlet, useParams, useLocation, useNavigate, useOutletContext } from 'react-router-dom'
+import { BrowserRouter, Routes, Route, Navigate, Outlet, useParams, useLocation, useNavigate, useNavigationType, useOutletContext } from 'react-router-dom'
 import { useState, useMemo, useRef, useEffect, useLayoutEffect, useCallback, lazy, Suspense } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import useSWR, { SWRConfig } from 'swr'
@@ -6,6 +6,7 @@ import { useSettings, type Settings } from './hooks/use-settings'
 import { fetcher, apiPatch } from './lib/fetcher'
 import { useSwipeBack } from './hooks/use-swipe-back'
 import { isRecentSidebarNavigation } from './lib/listNavigation'
+import { recordHistoryEntry, stepsBackTo } from './lib/historyStack'
 import { LocaleContext, APP_NAME, type Locale, useI18n } from './lib/i18n'
 import { MD_BREAKPOINT } from './lib/breakpoints'
 import { useIsTouchDevice } from './hooks/use-is-touch-device'
@@ -230,7 +231,13 @@ function ArticleDetailPage() {
   const { '*': splat } = useParams()
   const { lastListUrl } = useKeyboardNavigationContext()
   const navigate = useNavigate()
-  const goBack = useCallback(() => { void navigate(lastListUrl || '/inbox') }, [navigate, lastListUrl])
+  // Same as the browser's back button, so the list keeps its scroll position.
+  // Opens the list anew only when it is not in the history (article opened directly).
+  const goBack = useCallback(() => {
+    const listUrl = lastListUrl || '/inbox'
+    const steps = stepsBackTo(listUrl)
+    void (steps ? navigate(-steps) : navigate(listUrl))
+  }, [navigate, lastListUrl])
   useSwipeBack(goBack)
 
   if (!splat) return null
@@ -270,14 +277,18 @@ function getPageType(pathname: string): 'detail' | 'list' {
  * useLayoutEffect restores scroll synchronously before the browser paints,
  * meaning the fade-in animation already shows the page at the saved position.
  */
-function ScrollRestore({ pathname, pageType }: { pathname: string; pageType: string }) {
+function ScrollRestore({ pathname, pageType, isNewVisit }: { pathname: string; pageType: string; isNewVisit: boolean }) {
   useLayoutEffect(() => {
     if (pageType === 'list') {
       // Picking a view in the sidebar starts at the top; otherwise restore the old position
       if (isRecentSidebarNavigation()) window.scrollTo(0, 0)
-      else return restoreScrollPosition(pathname)
+      else restoreScrollPosition(pathname)
+    } else if (isNewVisit) {
+      // A newly opened article starts at the top, not at the list's scroll position
+      window.scrollTo(0, 0)
     }
-  }, [pathname, pageType])
+    // isNewVisit only matters when the page appears
+  }, [pathname, pageType]) // eslint-disable-line react-hooks/exhaustive-deps
   return null
 }
 
@@ -285,6 +296,11 @@ function AnimatedRoutes() {
   const location = useLocation()
   const isTouchDevice = useIsTouchDevice()
   const pageType = getPageType(location.pathname)
+  const navigationType = useNavigationType()
+
+  useLayoutEffect(() => {
+    recordHistoryEntry(location.key, location.pathname, navigationType)
+  }, [location.key, location.pathname, navigationType])
 
   // Track navigation direction to avoid double-animation on swipe-back.
   // Browser's native swipe-back already animates, so we only slide on PUSH.
@@ -303,10 +319,10 @@ function AnimatedRoutes() {
   const prevPathname = useRef(location.pathname)
   useEffect(() => {
     if (prevPathname.current !== location.pathname) {
-      saveScrollPosition(prevPathname.current, pageType === 'detail')
+      saveScrollPosition(prevPathname.current)
       prevPathname.current = location.pathname
     }
-  }, [location.pathname, pageType])
+  }, [location.pathname])
 
   // Only slide-in on touch devices navigating forward to a detail page
   const isDetailSlide = isTouchDevice && pageType === 'detail' && currentAction === 'PUSH'
@@ -329,7 +345,7 @@ function AnimatedRoutes() {
         }
         style={{ minHeight: '100vh' }}
       >
-        <ScrollRestore pathname={location.pathname} pageType={pageType} />
+        <ScrollRestore pathname={location.pathname} pageType={pageType} isNewVisit={navigationType !== 'POP'} />
         <Routes location={location}>
           <Route element={<AppLayout />}>
             <Route path="/" element={<HomePageWrapper />} />
